@@ -38,6 +38,19 @@ document.addEventListener('submit', e => {
   }
 });
 
+// Tablas sin contenedor con scroll: se envuelven para que en pantallas angostas se desplacen
+// de lado en vez de desbordar la página
+const envolverTablas = raiz => {
+  raiz.querySelectorAll('table').forEach(t => {
+    if (t.closest('.table-responsive, .tabla-scroll')) return;
+    const div = document.createElement('div');
+    div.className = 'tabla-scroll';
+    t.parentNode.insertBefore(div, t);
+    div.appendChild(t);
+  });
+};
+document.addEventListener('DOMContentLoaded', () => envolverTablas(document));
+
 // Rellena un modal de edición desde data-* del botón que lo abre
 document.addEventListener('show.bs.modal', e => {
   const btn = e.relatedTarget;

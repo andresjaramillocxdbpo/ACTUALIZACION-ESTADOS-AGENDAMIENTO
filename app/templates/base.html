@@ -9,53 +9,105 @@
   <style>
     .table-sm td, .table-sm th { vertical-align: middle; }
     .text-truncate-250 { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .text-truncate-200 { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Encabezado de página (título + botones): pasa a dos líneas si no cabe */
+    main > .d-flex.justify-content-between { flex-wrap: wrap; gap: .75rem; }
     pre.log { max-height: 320px; overflow: auto; font-size: .8rem; background: #111; color: #ddd; padding: .75rem; border-radius: .375rem; }
     textarea.json { font-family: var(--bs-font-monospace); font-size: .85rem; }
     .barra { height: .6rem; background: var(--bs-primary); border-radius: .3rem; min-width: 2px; }
+
+    /* Barra superior: nada se parte en varias líneas */
+    .navbar .nav-link, .navbar-brand, .navbar .badge { white-space: nowrap; }
+    .navbar-brand small { font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }
+    .marca { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: .5rem;
+             background: var(--bs-primary); font-weight: 700; font-size: .9rem; }
+    .navbar-dark .nav-link.active { color: #fff; box-shadow: inset 0 -2px 0 var(--bs-primary); }
+    .usuario-nombre { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
+    @media (max-width: 991.98px) {
+      .navbar .navbar-nav { padding-top: .5rem; }
+      .navbar-dark .nav-link.active { box-shadow: inset 3px 0 0 var(--bs-primary); padding-left: .6rem; }
+      .navbar .dropdown-menu { border: 0; }
+    }
+
+    /* Contenido: tablas que no caben se desplazan de lado en vez de romper la página */
+    .tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    td .btn, td .badge, th { white-space: nowrap; }
+    @media (max-width: 575.98px) {
+      main.container { padding-left: .75rem; padding-right: .75rem; }
+      h1, .h1 { font-size: 1.5rem; } h2, .h2 { font-size: 1.3rem; }
+    }
   </style>
 </head>
 <body class="bg-light">
   {% set es_admin = usuario_actual and usuario_actual.rol == 'admin' %}
+  {# Día a día, siempre a la vista #}
   {% set nav = [
-    ('panel.index', 'Panel', False),
-    ('programacion.index', 'Programación', True),
-    ('ventas.index', 'Ventas del día', False),
-    ('resultados.index', 'Resultados', False),
-    ('consultas.index', 'Consultas', True),
-    ('reglas.index', 'Reglas', True),
-    ('reporte.index', 'Reporte', True),
-    ('usuarios.index', 'Usuarios', True),
-    ('correos.index', 'Correos', True),
+    ('panel.index', 'Panel'),
+    ('ventas.index', 'Ventas del día'),
+    ('resultados.index', 'Resultados'),
   ] %}
-  <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
-    <div class="container">
-      <a class="navbar-brand" href="{{ url_for('index') }}">Act. Estados Agendamiento</a>
+  {# Configuración (solo admin), agrupada en un menú #}
+  {% set nav_config = [
+    ('programacion.index', 'Programación', 'Horario, modo y ejecución'),
+    ('consultas.index', 'Consultas', 'Qué ventas se toman'),
+    ('reglas.index', 'Reglas', 'Cómo se decide el estado'),
+    ('reporte.index', 'Reporte', 'Correo de la mañana'),
+    ('usuarios.index', 'Usuarios', 'Cuentas de moduloagenda'),
+    ('correos.index', 'Correos', 'De dónde se lee el PIN'),
+  ] %}
+  {% set en_config = request.endpoint in nav_config | map(attribute=0) | list %}
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm">
+    <div class="container-xl">
+      <a class="navbar-brand d-flex align-items-center gap-2" href="{{ url_for('index') }}">
+        <span class="marca">AE</span>
+        <span class="lh-1">Estados<small class="d-block text-white-50 fw-normal">Agendamiento</small></span>
+      </a>
       {% if usuario_actual %}
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav">
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"
+              aria-controls="nav" aria-expanded="false" aria-label="Menú">
         <span class="navbar-toggler-icon"></span></button>
       <div class="collapse navbar-collapse" id="nav">
         <ul class="navbar-nav me-auto">
-          {% for ep, label, solo_admin in nav if es_admin or not solo_admin %}
-          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == ep }}" href="{{ url_for(ep) }}">{{ label }}</a></li>
+          {% for ep, label in nav %}
+          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == ep }}"
+              {% if request.endpoint == ep %}aria-current="page"{% endif %} href="{{ url_for(ep) }}">{{ label }}</a></li>
           {% endfor %}
+          {% if es_admin %}
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle {{ 'active' if en_config }}" href="#" role="button"
+               data-bs-toggle="dropdown" aria-expanded="false">Configuración</a>
+            <ul class="dropdown-menu dropdown-menu-dark shadow">
+              {% for ep, label, ayuda in nav_config %}
+              <li><a class="dropdown-item {{ 'active' if request.endpoint == ep }}" href="{{ url_for(ep) }}">
+                {{ label }}<small class="d-block opacity-50">{{ ayuda }}</small></a></li>
+              {% endfor %}
+            </ul>
+          </li>
+          {% endif %}
         </ul>
-        <span class="badge text-bg-secondary me-2" title="Base del CRM donde se escriben los cambios">CRM: {{ base_crm }}</span>
-        {% if servicio and servicio.estado == 'sin_servicio' %}
-        <span class="badge text-bg-danger me-2" title="{{ servicio.detalle or '' }}">
-          moduloagenda sin servicio desde {{ servicio.desde.strftime('%d/%m %H:%M') if servicio.desde else '?' }}</span>
-        {% endif %}
-        {% if ciclo_corriendo %}
-        <a href="{{ url_for('programacion.index') if es_admin else '#' }}" class="badge text-bg-warning text-decoration-none me-2">
-          <span class="spinner-grow spinner-grow-sm"></span> Ciclo en ejecución</a>
-        {% endif %}
-        <div class="dropdown">
-          <a class="nav-link text-light dropdown-toggle small" href="#" data-bs-toggle="dropdown">
-            {{ usuario_actual.nombre }} <span class="badge text-bg-secondary">{{ ROLES[usuario_actual.rol] }}</span></a>
-          <ul class="dropdown-menu dropdown-menu-end">
-            <li><a class="dropdown-item" href="{{ url_for('auth.mi_cuenta') }}">Mi cuenta</a></li>
-            <li><form method="post" action="{{ url_for('auth.logout') }}">
-              <button class="dropdown-item">Salir</button></form></li>
-          </ul>
+        <div class="d-flex flex-wrap align-items-center gap-2 py-2 py-lg-0">
+          {% if ciclo_corriendo %}
+          <a href="{{ url_for('programacion.index') if es_admin else '#' }}" class="badge text-bg-warning text-decoration-none">
+            <span class="spinner-grow spinner-grow-sm"></span> Ciclo en ejecución</a>
+          {% endif %}
+          {% if servicio and servicio.estado == 'sin_servicio' %}
+          <span class="badge text-bg-danger" title="{{ servicio.detalle or '' }}">
+            moduloagenda sin servicio desde {{ servicio.desde.strftime('%d/%m %H:%M') if servicio.desde else '?' }}</span>
+          {% endif %}
+          <span class="badge rounded-pill text-bg-secondary" title="Base del CRM donde se escriben los cambios">CRM: {{ base_crm }}</span>
+          <div class="dropdown">
+            <a class="nav-link text-light dropdown-toggle d-flex align-items-center gap-1" href="#" role="button"
+               data-bs-toggle="dropdown" aria-expanded="false" title="{{ usuario_actual.nombre }}">
+              <span class="usuario-nombre">{{ usuario_actual.nombre }}</span></a>
+            <ul class="dropdown-menu dropdown-menu-end shadow">
+              <li><h6 class="dropdown-header">{{ usuario_actual.nombre }}<br>
+                <span class="badge text-bg-secondary mt-1">{{ ROLES[usuario_actual.rol] }}</span></h6></li>
+              <li><a class="dropdown-item" href="{{ url_for('auth.mi_cuenta') }}">Mi cuenta</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><form method="post" action="{{ url_for('auth.logout') }}">
+                <button class="dropdown-item text-danger">Salir</button></form></li>
+            </ul>
+          </div>
         </div>
       </div>
       {% endif %}
