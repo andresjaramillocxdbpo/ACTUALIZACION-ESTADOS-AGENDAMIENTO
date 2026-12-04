@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Correos{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Sesiones de correo</h4>
+    <p class="text-muted small mb-0">De aquí el bot lee el PIN. <b>Outlook</b>: Microsoft Graph con inicio de sesión por código. <b>Mail</b>: IMAP con servidor, usuario y clave.</p>
+  </div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-sesion"
+          data-fill='{"id":"","tipo":"outlook","carpeta":"TOKENS_AGENDAMIENTO","remitente":"no-reply@gpin.com.co","imap_puerto":993}'>+ Nueva sesión</button>
+</div>
+
+<div class="row g-3">
+{% for s in sesiones %}
+  <div class="col-md-6 col-xl-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">{{ s.nombre }}</span>
+        <span><span class="badge text-bg-light border">{{ s.tipo }}</span> <span class="badge text-bg-{{ s.badge }}">{{ s.status }}</span></span>
+      </div>
+      <div class="card-body">
+        <dl class="row mb-0 small">
+          <dt class="col-5">ID</dt><dd class="col-7">{{ s.id }}</dd>
+          <dt class="col-5">Cuenta</dt><dd class="col-7 text-break">{{ s.correo or '—' }}</dd>
+          {% if s.tipo == 'mail' %}
+          <dt class="col-5">Servidor</dt><dd class="col-7">{{ s.imap_host }}:{{ s.imap_puerto }}</dd>
+          {% else %}
+          <dt class="col-5">Último login</dt><dd class="col-7">{{ s.ultimo_login or '—' }}</dd>
+          <dt class="col-5">Vence</dt><dd class="col-7">{{ s.expires or '—' }}{% if s.days_left is defined %} ({{ s.days_left }} días){% endif %}</dd>
+          {% endif %}
+          <dt class="col-5">Carpeta</dt><dd class="col-7">{{ s.carpeta }}</dd>
+          <dt class="col-5">Remitente</dt><dd class="col-7 text-break">{{ s.remitente }}</dd>
+          <dt class="col-5">Usuarios</dt><dd class="col-7">{{ s.usuarios }}</dd>
+          {% if s.detail %}<dt class="col-5">Detalle</dt><dd class="col-7 text-danger">{{ s.detail }}</dd>{% endif %}
+        </dl>
+        <div class="login-box text-center border rounded p-3 mt-3 d-none"></div>
+        <div class="pin-box small mt-2"></div>
+      </div>
+      <div class="card-footer d-flex flex-wrap gap-1">
+        {% if s.tipo == 'outlook' %}
+        <button class="btn btn-sm btn-primary btn-login" data-id="{{ s.id }}">{{ 'Volver a iniciar sesión' if s.status != 'sin_sesion' else 'Iniciar sesión' }}</button>
+        {% endif %}
+        <button class="btn btn-sm btn-outline-primary btn-pin" data-id="{{ s.id }}">Ver último PIN</button>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-sesion"
+                data-fill='{{ {"id": s.id, "nombre": s.nombre, "tipo": s.tipo, "carpeta": s.carpeta, "remitente": s.remitente, "correo": s.correo or "", "imap_host": s.imap_host or "", "imap_puerto": s.imap_puerto or 993}|tojson }}'>Editar</button>
+        <form method="post" action="{{ url_for('correos.eliminar', sid=s.id) }}" class="ms-auto"
+              data-confirm="¿Eliminar la sesión {{ s.nombre }}?{% if s.usuarios %} {{ s.usuarios }} usuario(s) quedarán sin sesión.{% endif %}">
+          <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+        </form>
+      </div>
+    </div>
+  </div>
+{% else %}
+  <div class="col-12"><div class="alert alert-info">No hay sesiones de correo. Crea una con "Nueva sesión".</div></div>
+{% endfor %}
+</div>
+
+<div class="modal fade" id="modal-sesion" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ url_for('correos.guardar') }}" autocomplete="off" id="form-sesion">
+      <div class="modal-header"><h5 class="modal-title">Sesión de correo</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <input type="hidden" name="id">
+        <div class="row g-2 mb-3">
+          <div class="col-7"><label class="form-label">Nombre</label><input name="nombre" class="form-control" required maxlength="60"></div>
+          <div class="col-5"><label class="form-label">Tipo</label>
+            <select name="tipo" class="form-select"><option value="outlook">Outlook</option><option value="mail">Mail (IMAP)</option></select></div>
+        </div>
+        <div class="tipo-mail">
+          <div class="row g-2 mb-3">
+            <div class="col-8"><label class="form-label">Servidor IMAP</label><input name="imap_host" class="form-control" placeholder="mail.dominio.com"></div>
+            <div class="col-4"><label class="form-label">Puerto</label><input name="imap_puerto" type="number" class="form-control"></div>
+          </div>
+          <div class="mb-3"><label class="form-label">Usuario (correo)</label><input name="correo" class="form-control"></div>
+          <div class="mb-3"><label class="form-label">Clave</label><input name="imap_clave" type="password" class="form-control" autocomplete="new-password">
+            <div class="form-text">Al editar, vacía = conservar. Se guarda cifrada.</div></div>
+        </div>
+        <div class="row g-2">
+          <div class="col-6"><label class="form-label">Carpeta</label><input name="carpeta" class="form-control"></div>
+          <div class="col-6"><label class="form-label">Remitente del PIN</label><input name="remitente" class="form-control"></div>
+        </div>
+        <div class="form-text tipo-outlook">Tras guardar, usa "Iniciar sesión" en la tarjeta para vincular la cuenta de Outlook.</div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Mostrar campos según el tipo
+  const form = document.getElementById('form-sesion');
+  const toggleTipo = () => {
+    const mail = form.elements.tipo.value === 'mail';
+    form.querySelectorAll('.tipo-mail').forEach(e => e.classList.toggle('d-none', !mail));
+    form.querySelectorAll('.tipo-outlook').forEach(e => e.classList.toggle('d-none', mail));
+  };
+  form.elements.tipo.addEventListener('change', () => {
+    toggleTipo();
+    const c = form.elements.carpeta;
+    if (form.elements.tipo.value === 'mail' && c.value === 'TOKENS_AGENDAMIENTO') c.value = 'INBOX';
+    if (form.elements.tipo.value === 'outlook' && c.value === 'INBOX') c.value = 'TOKENS_AGENDAMIENTO';
+  });
+  form.addEventListener('filled', toggleTipo);
+
+  // Ver último PIN
+  document.querySelectorAll('.btn-pin').forEach(btn => btn.addEventListener('click', async () => {
+    const box = btn.closest('.card').querySelector('.pin-box');
+    box.innerHTML = spinner('Leyendo el correo...');
+    const d = await api(`{{ url_for('correos.index') }}${btn.dataset.id}/pin`);
+    box.innerHTML = d.ok
+      ? `<div class="alert alert-success py-2 mb-0">PIN <b class="font-monospace fs-5">${esc(d.pin)}</b><br><span class="text-muted">${esc(d.received)}</span></div>`
+      : `<div class="alert alert-danger py-2 mb-0">${esc(d.error)}</div>`;
+  }));
+
+  // Login Outlook (device code flow)
+  document.querySelectorAll('.btn-login').forEach(btn => btn.addEventListener('click', async () => {
+    const box = btn.closest('.card').querySelector('.login-box');
+    let timer = null, codeShown = false;
+    const stop = () => { clearInterval(timer); btn.disabled = false; };
+    const handle = d => {
+      if (d.status === 'esperando' && !codeShown) {
+        codeShown = true;
+        box.innerHTML = `
+          <p class="small fw-semibold mb-1">1. Abre este link:</p>
+          <a href="${esc(d.url)}" target="_blank" rel="noopener" class="d-block mb-2">${esc(d.url)}</a>
+          <p class="small fw-semibold mb-1">2. Ingresa este código:</p>
+          <div class="fs-3 fw-bold text-primary font-monospace mb-2">${esc(d.code)}</div>
+          <p class="small mb-2">3. Inicia sesión con la cuenta de correo</p>${spinner('Esperando...')}`;
+      } else if (d.status === 'listo') {
+        stop();
+        box.innerHTML = `<p class="text-success fw-bold mb-0">✓ Sesión guardada: ${esc(d.username)}</p>`;
+        setTimeout(() => location.reload(), 1500);
+      } else if (d.status === 'error') {
+        stop();
+        box.innerHTML = `<p class="text-danger mb-0">${esc(d.error || 'Error')}</p>`;
+      }
+    };
+    btn.disabled = true;
+    box.classList.remove('d-none');
+    box.innerHTML = spinner('Solicitando código a Microsoft...');
+    const d = await api(`{{ url_for('correos.index') }}${btn.dataset.id}/login`, {method: 'POST'});
+    if (d.ok === false && !d.status) { stop(); box.innerHTML = `<p class="text-danger mb-0">${esc(d.error)}</p>`; return; }
+    handle(d);
+    if (d.status === 'esperando' || d.status === 'iniciando') {
+      timer = setInterval(async () => handle(await api(`{{ url_for('correos.index') }}login/${d.id}`)), 2000);
+    }
+  }));
+</script>
+{% endblock %}

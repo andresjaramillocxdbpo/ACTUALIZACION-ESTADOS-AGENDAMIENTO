@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% block title %}Programación{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-5">
+    <form class="card shadow-sm" method="post" action="{{ url_for('programacion.guardar') }}">
+      <div class="card-header fw-semibold">Actualización automática de estados</div>
+      <div class="card-body">
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" name="activo" value="1" id="p-activo" {{ 'checked' if p.activo }}>
+          <label class="form-check-label fw-semibold" for="p-activo">Ejecución automática activa</label>
+        </div>
+        <label class="form-label small fw-semibold">Modo de los ciclos programados</label>
+        <div class="mb-3">
+          <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="simulacion" id="m-sim" {{ 'checked' if p.modo != 'aplicar' }}>
+            <label class="form-check-label" for="m-sim"><b>Simulación</b>: decide y registra, pero no escribe en el CRM</label></div>
+          <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="aplicar" id="m-apl" {{ 'checked' if p.modo == 'aplicar' }}>
+            <label class="form-check-label text-danger" for="m-apl"><b>Aplicar</b>: cambia el estado de las ventas en el CRM ({{ base_crm }})</label></div>
+        </div>
+        <div class="mb-3"><label class="form-label small">Usuario del CRM que firma los cambios (id de <code>usuarios</code>)</label>
+          <input name="crm_usuario_id" type="number" min="1" class="form-control" value="{{ p.crm_usuario_id or 1 }}">
+          <div class="form-text">Queda en <code>ventas_hogar_historial</code> y <code>log_cambios_ventas</code> ('Actualización automática agendamiento', solo los
+            campos que cambian; si nada cambia no se escribe nada). Vacío = 1 (DIME AUTOMATIZACIÓN).
+            {% if usuario_crm %}{% if usuario_crm.error %}<span class="text-danger">{{ usuario_crm.error }}</span>
+            {% else %}<span class="text-success">{{ usuario_crm.nombre }}</span>{% endif %}{% endif %}</div></div>
+        <div class="row g-2 mb-1">
+          <div class="col-4"><label class="form-label small">Inicio del día (corte)</label>
+            <input name="hora_corte" type="time" class="form-control" value="{{ p.hora_corte_txt }}"></div>
+          <div class="col-8 small d-flex align-items-end">
+            {% if corte_hoy %}<span class="text-success">Corte de hoy cargado a las {{ corte_hoy.cargado_at.strftime('%H:%M') }}: <b>{{ corte_hoy.total }}</b> ventas</span>
+            {% else %}<span class="text-warning-emphasis">El corte de hoy aún no se ha cargado.</span>{% endif %}</div>
+        </div>
+        <div class="form-text mb-3">A esa hora se cierra el día anterior y se toman del CRM las ventas del día (las consultas
+          corren <b>una sola vez al día</b>). Los ciclos solo reconsultan esas ventas en agendamiento; las que entren hoy al CRM
+          se toman mañana. El reporte de la mañana sale a su propia hora (pantalla <a href="{{ url_for('reporte.index') }}">Reporte</a>).</div>
+        <div class="row g-2 mb-3">
+          <div class="col-4"><label class="form-label small">Ciclo cada (min)</label>
+            <input name="intervalo_min" type="number" min="5" class="form-control" value="{{ p.intervalo_min }}"></div>
+          <div class="col-4"><label class="form-label small">Desde</label>
+            <input name="hora_inicio" type="time" class="form-control" value="{{ p.hora_inicio_txt }}"></div>
+          <div class="col-4"><label class="form-label small">Hasta</label>
+            <input name="hora_fin" type="time" class="form-control" value="{{ p.hora_fin_txt }}"></div>
+        </div>
+        <label class="form-label small">Días</label>
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          {% for d in dias %}
+          <input type="checkbox" class="btn-check" name="dias" value="{{ loop.index0 }}" id="dia{{ loop.index0 }}" {{ 'checked' if loop.index0 in p.dias_set }}>
+          <label class="btn btn-sm btn-outline-primary" for="dia{{ loop.index0 }}">{{ d }}</label>
+          {% endfor %}
+        </div>
+        <label class="form-label small fw-semibold">Usuarios de agendamiento de la ejecución automática</label>
+        <div class="border rounded p-2 mb-1 small">
+          {% for u in usuarios %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="usuarios_auto" value="{{ u.id }}" id="ua{{ u.id }}"
+                   {{ 'checked' if u.activo }} {{ 'disabled' if not u.sesion_nombre and not u.activo }}>
+            <label class="form-check-label" for="ua{{ u.id }}"><b>{{ u.usuario }}</b>
+              <span class="text-muted">{% if u.sesion_nombre %}PIN: {{ u.sesion_nombre }}{% else %}sin sesión de correo{% endif %}</span>
+              {% if u.ultimo_error %}<span class="text-danger" title="{{ u.ultimo_error }}">· último login con error</span>{% endif %}</label>
+          </div>
+          {% else %}
+          <span class="text-muted">No hay usuarios. Créalos en <a href="{{ url_for('usuarios.index') }}">Usuarios</a>.</span>
+          {% endfor %}
+        </div>
+        <div class="form-text mb-3">Se reparten las OTs; si uno falla el login, los demás toman su parte. Es la misma marca "Activo" de la pantalla Usuarios.</div>
+        <label class="form-label small fw-semibold">Consultas al CRM</label>
+        <ul class="small mb-1 ps-3">
+          {% for c in consultas %}
+          <li class="{{ 'text-muted text-decoration-line-through' if not c.activo }}">{{ c.nombre }}
+            {% if c.activo and c.ultimo_error %}<span class="text-danger">· error: {{ c.ultimo_error[:80] }}</span>
+            {% elif c.ultima_ejecucion %}<span class="text-muted">· {{ c.ultimo_total }} ventas el {{ c.ultima_ejecucion.strftime('%d/%m %H:%M') }}</span>{% endif %}</li>
+          {% else %}<li class="text-danger">No hay consultas.</li>{% endfor %}
+        </ul>
+        <div class="form-text mb-3">Qué ventas entran al corte del día (estados a incluir/excluir, días): <a href="{{ url_for('consultas.index') }}">Consultas</a>.</div>
+        <div class="row g-2 mb-3">
+          <div class="col-4"><label class="form-label small">Hilos por usuario</label>
+            <input name="hilos_por_usuario" type="number" min="1" max="32" class="form-control" value="{{ p.hilos_por_usuario }}"></div>
+          <div class="col-4"><label class="form-label small">Caída tras (min)</label>
+            <input name="max_sin_respuesta_min" type="number" min="1" max="240" class="form-control" value="{{ p.max_sin_respuesta_min }}"></div>
+          <div class="col-4"><label class="form-label small">Intentos por OT</label>
+            <input name="max_intentos_ot" type="number" min="1" max="20" class="form-control" value="{{ p.max_intentos_ot }}"></div>
+        </div>
+        <div class="form-text mb-3">Si una OT sigue sin datos tras todos los intentos, se toma como <b>no encontrada</b> en agendamiento.</div>
+        <div class="mb-1"><label class="form-label small">Guardar registro (días)</label>
+          <input name="retencion_dias" type="number" min="0" max="3650" class="form-control" value="{{ p.retencion_dias }}">
+          <div class="form-text">Cada madrugada se borran cortes (ventas cargadas), ciclos, resultados y auditoría más viejos.
+            0 = nunca; 1 = solo se conserva el día anterior (el del reporte). También se pueden borrar a mano en
+            <a href="{{ url_for('ventas.cortes_index') }}">Cortes</a>.</div></div>
+      </div>
+      <div class="card-footer d-flex justify-content-between align-items-center">
+        <span class="small text-muted">{% if p.activo %}Próximo ciclo: <b>{{ proximo or 'fuera de horario' }}</b>{% else %}Automático apagado{% endif %}</span>
+        <button class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+    <p class="small text-muted mt-2">
+      Último chequeo del programador: {{ programador.ultimo_chequeo.strftime('%H:%M:%S') if programador.ultimo_chequeo else '—' }}
+      {% if not programador.is_alive() %}<span class="text-danger">(programador detenido en este proceso)</span>{% endif %}
+      {% if programador.ultimo_error %}<br><span class="text-danger">Error: {{ programador.ultimo_error }}</span>{% endif %}
+    </p>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Ejecución</span>
+        <span>
+          <button class="btn btn-sm btn-success" id="btn-ejecutar">Ejecutar ahora</button>
+          <button class="btn btn-sm btn-outline-danger d-none" id="btn-cancelar">Detener</button>
+        </span>
+      </div>
+      <div class="card-body">
+        {% if not usuarios|selectattr('activo')|list %}
+        <div class="alert alert-warning py-2">No hay usuarios de agendamiento activos. Configúralos en <a href="{{ url_for('usuarios.index') }}">Usuarios</a>.</div>
+        {% endif %}
+        <div id="estado-resumen" class="mb-2 small text-muted">Sin ciclos en curso.</div>
+        <div class="progress mb-2 d-none" id="estado-barra" style="height: 1.25rem">
+          <div class="progress-bar progress-bar-striped progress-bar-animated"></div>
+        </div>
+        <div id="estado-usuarios" class="small mb-2"></div>
+        <pre class="log d-none" id="estado-log"></pre>
+      </div>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Últimos ciclos</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead class="table-light"><tr><th>#</th><th>Inicio</th><th>Modo</th><th>Estado</th><th>Ventas</th><th>OTs</th><th>Cambios</th><th>Error</th><th>Dur.</th></tr></thead>
+          <tbody>
+          {% set colores = {'ok': 'success', 'error': 'danger', 'corriendo': 'warning', 'cancelado': 'secondary', 'sin_servicio': 'danger', 'caida': 'warning'} %}
+          {% for c in ciclos %}
+            <tr data-bs-toggle="collapse" data-bs-target="#ciclo{{ c.id }}" style="cursor:pointer">
+              <td><a href="{{ url_for('resultados.index', ciclo_id=c.id) }}">{{ c.id }}</a></td>
+              <td class="small">{{ c.inicio.strftime('%m-%d %H:%M') }}<br><span class="text-muted">{{ c.origen }}{{ ' · ' ~ c.iniciado_por if c.iniciado_por }}</span></td>
+              <td><span class="badge text-bg-{{ 'info' if c.modo == 'simulacion' else 'primary' }}">{{ c.modo }}</span></td>
+              <td><span class="badge text-bg-{{ colores.get(c.estado, 'secondary') }}">{{ c.estado }}</span></td>
+              <td>{{ c.ventas }}</td><td>{{ c.ots }}</td><td>{{ c.cambios }}</td><td>{{ c.errores }}</td>
+              <td class="small">{{ ((c.fin - c.inicio).total_seconds() // 60)|int ~ ' min' if c.fin else '—' }}</td>
+            </tr>
+            <tr class="collapse" id="ciclo{{ c.id }}"><td colspan="9" class="bg-light small">
+              <div class="mb-1">{{ c.mensaje or '' }}</div>
+              {% for e in ejecs.get(c.id, []) %}
+              <div>· <b>{{ e.usuario or '(borrado)' }}</b>: <span class="badge text-bg-{{ colores.get(e.estado, 'secondary') }}">{{ e.estado }}</span>
+                {{ e.ok }} OK, {{ e.errores }} fallos {% if e.mensaje %}<span class="text-danger">— {{ e.mensaje }}</span>{% endif %}</div>
+              {% endfor %}
+            </td></tr>
+          {% else %}
+            <tr><td colspan="9" class="text-center text-muted py-3">Aún no hay ciclos.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-ejecutar" tabindex="-1">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Ejecutar ahora</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label small fw-semibold">Modo</label>
+      <div class="mb-3">
+        <div class="form-check"><input class="form-check-input" type="radio" name="modo-ej" value="simulacion" id="ej-sim" checked>
+          <label class="form-check-label" for="ej-sim">Simulación (no escribe en el CRM)</label></div>
+        <div class="form-check"><input class="form-check-input" type="radio" name="modo-ej" value="aplicar" id="ej-apl" {{ 'disabled' if not p.crm_usuario_id }}>
+          <label class="form-check-label text-danger" for="ej-apl">Aplicar en el CRM ({{ base_crm }})
+            {% if not p.crm_usuario_id %}<span class="text-muted">— configura primero el usuario del CRM</span>{% endif %}</label></div>
+      </div>
+      <p class="small mb-2">¿Con qué usuarios de moduloagenda? Cada uno hace login y recibe un PIN en su correo.</p>
+      <div class="list-group mb-2">
+        {% for u in usuarios %}
+        <label class="list-group-item d-flex gap-2 align-items-start {{ 'disabled text-muted' if not u.sesion_nombre }}">
+          <input class="form-check-input mt-1 chk-usuario" type="checkbox" value="{{ u.id }}"
+                 {{ 'checked' if u.activo and u.sesion_nombre }} {{ 'disabled' if not u.sesion_nombre }}>
+          <span><b>{{ u.usuario }}</b> {% if u.activo %}<span class="badge text-bg-success">activo</span>{% endif %}<br>
+            <span class="small text-muted">{% if u.sesion_nombre %}PIN: {{ u.sesion_nombre }} ({{ u.sesion_tipo }}){% else %}Sin sesión de correo{% endif %}
+              {% if u.ultimo_error %}<br><span class="text-danger">Último error: {{ u.ultimo_error[:90] }}</span>{% endif %}</span></span>
+        </label>
+        {% else %}
+        <div class="text-muted small">No hay usuarios. Créalos en <a href="{{ url_for('usuarios.index') }}">Usuarios</a>.</div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-success" id="btn-confirmar-ejecutar">Ejecutar</button></div>
+  </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const U = {estado: "{{ url_for('programacion.estado') }}", ejecutar: "{{ url_for('programacion.ejecutar') }}",
+             cancelar: "{{ url_for('programacion.cancelar') }}"};
+  const $ = id => document.getElementById(id);
+  let estabaCorriendo = {{ 'true' if ciclo_corriendo else 'false' }};
+
+  async function refrescar() {
+    const e = await api(U.estado);
+    if (e.ok === false) return;
+    $('btn-ejecutar').disabled = e.corriendo;
+    $('btn-cancelar').classList.toggle('d-none', !e.corriendo);
+    if (e.total !== undefined) {
+      const pct = e.total ? Math.round(e.hechas / e.total * 100) : 0;
+      $('estado-resumen').innerHTML = `${e.corriendo ? '<span class="spinner-border spinner-border-sm"></span> ' : ''}
+        Ciclo #${e.ciclo_id ?? '…'} (${esc(e.origen)}, <b>${esc(e.modo || '')}</b>) · fase <b>${esc(e.fase)}</b> ·
+        OTs ${e.hechas}/${e.total} (${e.ventas} ventas) ·
+        <span class="text-primary">${e.cambios} cambios</span> · ${e.sin_cambio} sin cambio · ${e.omitidas} omitidas ·
+        <span class="text-danger">${e.errores} con error</span>
+        ${e.reintentando ? ` · <span class="text-warning-emphasis">${e.reintentando} esperando reintento</span>` : ''}
+        ${e.mensaje ? '<br>' + esc(e.mensaje) : ''}`;
+      $('estado-barra').classList.remove('d-none');
+      $('estado-barra').firstElementChild.style.width = pct + '%';
+      $('estado-barra').firstElementChild.textContent = pct + '%';
+      $('estado-barra').firstElementChild.classList.toggle('progress-bar-animated', e.corriendo);
+      $('estado-usuarios').innerHTML = Object.entries(e.usuarios || {}).map(([u, d]) =>
+        `<span class="badge text-bg-light border me-1">${esc(u)}: ${esc(d.estado)} · ${d.ok} OK · ${d.errores} fallos</span>`).join('');
+      if (e.log && e.log.length) {
+        const pre = $('estado-log');
+        const abajo = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 5;
+        pre.classList.remove('d-none');
+        pre.textContent = e.log.join('\n');
+        if (abajo) pre.scrollTop = pre.scrollHeight;
+      }
+    }
+    if (estabaCorriendo && !e.corriendo) setTimeout(() => location.reload(), 1500);
+    estabaCorriendo = e.corriendo;
+  }
+
+  const modal = new bootstrap.Modal('#modal-ejecutar');
+  const elegidos = () => [...document.querySelectorAll('.chk-usuario:checked')].map(c => +c.value);
+  $('btn-ejecutar').addEventListener('click', () => modal.show());
+  $('btn-confirmar-ejecutar').addEventListener('click', async () => {
+    const modo = document.querySelector('input[name="modo-ej"]:checked').value;
+    if (!elegidos().length) { alert('Elige al menos un usuario.'); return; }
+    if (modo === 'aplicar' && !confirm('Se van a CAMBIAR estados de ventas en el CRM ({{ base_crm }}). ¿Continuar?')) return;
+    const d = await api(U.ejecutar, {method: 'POST', json: {usuario_ids: elegidos(), modo}});
+    modal.hide();
+    if (!d.ok) alert(d.mensaje || d.error);
+    estabaCorriendo = true;
+    refrescar();
+  });
+  $('btn-cancelar').addEventListener('click', async () => {
+    if (!confirm('¿Detener el ciclo? Las OTs en curso terminan y las demás quedan para el próximo ciclo.')) return;
+    await api(U.cancelar, {method: 'POST'});
+    refrescar();
+  });
+  refrescar();
+  setInterval(refrescar, 2000);
+</script>
+{% endblock %}

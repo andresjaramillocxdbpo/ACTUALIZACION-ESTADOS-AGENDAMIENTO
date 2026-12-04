@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Resultados{% endblock %}
+{% block content %}
+<form class="card shadow-sm mb-3" method="get">
+  <div class="card-body row g-2 align-items-end small">
+    <div class="col-6 col-md-2"><label class="form-label">Fecha</label>
+      <input type="date" name="fecha" class="form-control form-control-sm" value="{{ f.fecha.isoformat() }}"></div>
+    <div class="col-6 col-md-1"><label class="form-label">Ciclo #</label>
+      <input name="ciclo_id" class="form-control form-control-sm" value="{{ f.ciclo_id }}" placeholder="todos"></div>
+    <div class="col-6 col-md-2"><label class="form-label">Acción</label>
+      <select name="accion" class="form-select form-select-sm">
+        <option value="">Todas</option>
+        {% for a in ['cambiar', 'sin_cambio', 'omitir', 'error'] %}<option {{ 'selected' if f.accion == a }}>{{ a }}</option>{% endfor %}
+      </select></div>
+    <div class="col-6 col-md-2"><label class="form-label">Estado nuevo</label>
+      <select name="estado_nuevo" class="form-select form-select-sm">
+        <option value="">Todos</option>
+        {% for e in estados_op %}<option {{ 'selected' if f.estado_nuevo == e }}>{{ e }}</option>{% endfor %}
+      </select></div>
+    <div class="col-6 col-md-1"><label class="form-label">Regla</label>
+      <select name="regla" class="form-select form-select-sm">
+        <option value="">Todas</option>
+        {% for r in reglas_op %}<option {{ 'selected' if f.regla == r }}>{{ r }}</option>{% endfor %}
+      </select></div>
+    <div class="col-6 col-md-1"><label class="form-label">Aplicado</label>
+      <select name="aplicado" class="form-select form-select-sm">
+        <option value="">—</option><option value="1" {{ 'selected' if f.aplicado == '1' }}>Sí</option>
+        <option value="0" {{ 'selected' if f.aplicado == '0' }}>No</option>
+      </select></div>
+    <div class="col-6 col-md-2"><label class="form-label">OT / venta / cuenta</label>
+      <input name="q" class="form-control form-control-sm" value="{{ f.q }}"></div>
+    <div class="col-6 col-md-1 d-flex gap-1">
+      <button class="btn btn-sm btn-primary">Filtrar</button>
+      <a class="btn btn-sm btn-outline-secondary" title="Exportar CSV" href="{{ url_for('resultados.exportar', **request.args) }}">CSV</a>
+    </div>
+  </div>
+</form>
+
+<div class="mb-2 small">
+  {% for a, n in conteo.items() %}<span class="badge text-bg-light border me-1">{{ a }}: {{ n }}</span>{% endfor %}
+  {% if filas|length >= limite %}<span class="text-muted">· se muestran las últimas {{ limite }} (exporta para ver todas)</span>{% endif %}
+</div>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 small">
+      <thead class="table-light"><tr>
+        <th>Hora</th><th>Ciclo</th><th>Venta</th><th>OT</th><th>Cuenta CRM / agenda</th><th>Estado CRM</th>
+        <th>Agendamiento</th><th>Acción</th><th>Nuevo</th><th>Motivo</th></tr></thead>
+      <tbody>
+      {% set colores = {'cambiar': 'primary', 'sin_cambio': 'secondary', 'omitir': 'warning', 'error': 'danger'} %}
+      {% for r in filas %}
+        <tr>
+          <td>{{ r.creado_at.strftime('%H:%M') }}</td>
+          <td><a href="{{ url_for('resultados.index', ciclo_id=r.ciclo_id) }}">{{ r.ciclo_id }}</a>
+            {% if r.modo == 'simulacion' %}<span class="badge text-bg-info">sim</span>{% endif %}</td>
+          <td>{{ r.venta_id }}</td><td>{{ r.ot }}</td>
+          <td>{{ r.cuenta_crm or '—' }}<br><span class="{{ 'text-danger' if r.cuenta_crm != r.cuenta_agenda }}">{{ r.cuenta_agenda or '—' }}</span></td>
+          <td>{{ r.estado_crm }}</td>
+          <td>{{ r.estado_agenda or '—' }}{% if r.resultado_visita %}<br><span class="text-muted text-truncate-250 d-inline-block" title="{{ r.resultado_visita }}">{{ r.resultado_visita }}</span>{% endif %}</td>
+          <td><span class="badge text-bg-{{ colores.get(r.accion, 'secondary') }}">{{ r.accion }}</span>
+            {% if r.aplicado %}<span class="badge text-bg-success">aplicado</span>{% endif %}</td>
+          <td>{{ r.estado_nuevo or '' }}</td>
+          <td class="text-truncate-250" title="{{ r.motivo or '' }}{{ ' | ' ~ r.error if r.error }}">
+            <span class="text-muted">[{{ r.regla or '—' }}]</span> {{ r.motivo or '' }}
+            {% if r.error %}<br><span class="text-danger">{{ r.error }}</span>{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="10" class="text-center text-muted py-3">Sin resultados con estos filtros.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

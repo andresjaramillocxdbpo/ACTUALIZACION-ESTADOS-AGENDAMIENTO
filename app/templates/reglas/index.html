@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Reglas{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <form class="card shadow-sm" method="post" action="{{ url_for('reglas.guardar') }}">
+      <div class="card-header fw-semibold d-flex justify-content-between">
+        <span>Reglas (JSON)</span>
+        <span class="small text-muted">{% if fila.actualizado_at %}Editado {{ fila.actualizado_at.strftime('%d/%m %H:%M') }} por {{ fila.actualizado_por }}{% else %}Valores iniciales de estados_hohar.json{% endif %}</span>
+      </div>
+      <div class="card-body">
+        <textarea name="contenido" rows="22" class="form-control json" spellcheck="false">{{ contenido }}</textarea>
+        {% if error %}<div class="alert alert-danger mt-2 py-2 small">{{ error }}</div>{% endif %}
+        <details class="small mt-2">
+          <summary>Claves opcionales (valor por defecto si no se ponen)</summary>
+          <pre class="mb-0">{{ especiales|tojson(indent=2) }}</pre>
+        </details>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Guardar</button></div>
+    </form>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold">Cómo se decide (en este orden)</div>
+      <div class="card-body small">
+        <ol class="mb-0">
+          <li>Venta en un <b>estado a excluir</b> del CRM → no se toca (ni se consulta).</li>
+          <li>La OT no aparece en agendamiento (sin datos tras todos los intentos) → <b>{{ cfg.estado_no_encontrado if cfg else 'NO ENCONTRADO AGENDAMIENTO' }}</b>.</li>
+          <li>Cuenta en agendamiento en <b>cero</b>, o <b>distinta</b> a la del CRM → <b>{{ cfg.estado_ot_cancelada if cfg else 'OT CANCELADA' }}</b>
+            {% if cfg and cfg.ot_cancelada_solo_si_cancelada %}(solo si agendamiento dice {{ cfg.agenda_cancelada }}){% else %}(con cualquier estado de agendamiento){% endif %}.</li>
+          <li>Misma cuenta y agendamiento dice <b>{{ cfg.agenda_cancelada if cfg else 'CANCELADA' }}</b> → <b>{{ cfg.estado_no_instalado if cfg else 'NO INSTALADO' }}</b>.</li>
+          <li>Si no, el <b>conversor de estados</b>. Estado de agendamiento que no esté en el conversor → no se toca.</li>
+          <li>Restringidos: {% if cfg %}{% for k, v in cfg.restringidos.items() %}una venta <b>{{ k }}</b> solo pasa a <b>{{ v|sort|join(', ') }}</b>. {% endfor %}{% endif %}</li>
+          <li>Si el estado resultante es el mismo que tiene la venta → sin cambio.</li>
+        </ol>
+        <p class="text-muted mb-0 mt-2">Si la venta no tiene cuenta en el CRM, la regla de cuenta distinta no se puede evaluar y CANCELADA no se convierte.</p>
+      </div>
+    </div>
+
+    {% if cfg %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold">Estados destino en el CRM (segmento {{ cfg.segmento }})</div>
+      <div class="card-body small">
+        {% if error_crm %}<div class="text-danger">No se pudo consultar el CRM: {{ error_crm }}</div>
+        {% else %}
+          {% if faltan %}<div class="alert alert-danger py-2">No existen en el CRM: <b>{{ faltan|join(', ') }}</b>. Los ciclos no arrancarán.</div>{% endif %}
+          <table class="table table-sm mb-2">
+            <thead><tr><th>Estado CRM</th><th>id</th><th>Viene de agendamiento</th></tr></thead>
+            <tbody>
+            {% for d in cfg.destinos %}
+              <tr><td>{{ d }}</td><td>{{ ids.get(d, '—') }}</td>
+                <td>{{ cfg.conversor.items()|selectattr(1, 'equalto', d)|map(attribute=0)|join(', ') or '(regla especial)' }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          <div>Excluidos: {{ cfg.excluir|sort|join(', ') or '—' }}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Probar un caso (con las reglas guardadas)</div>
+      <div class="card-body">
+        <div class="row g-2 small">
+          <div class="col-6"><label class="form-label">Estado en CRM</label><input id="t-estado-crm" class="form-control form-control-sm" value="AGENDADO"></div>
+          <div class="col-6"><label class="form-label">Cuenta en CRM</label><input id="t-cuenta-crm" class="form-control form-control-sm" value="12345678"></div>
+          <div class="col-6"><label class="form-label">Estado en agendamiento</label><input id="t-estado-ag" class="form-control form-control-sm" value="COMPLETADO"></div>
+          <div class="col-6"><label class="form-label">Cuenta en agendamiento</label><input id="t-cuenta-ag" class="form-control form-control-sm" value="12345678"></div>
+          <div class="col-12 form-check ms-1"><input type="checkbox" class="form-check-input" id="t-no-enc">
+            <label class="form-check-label" for="t-no-enc">La OT no aparece en agendamiento</label></div>
+        </div>
+        <button class="btn btn-sm btn-outline-primary mt-2" id="btn-probar">Probar</button>
+        <div id="t-res" class="small mt-2"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.getElementById('btn-probar').addEventListener('click', async () => {
+    const v = id => document.getElementById(id).value;
+    const r = await api("{{ url_for('reglas.probar') }}", {method: 'POST', json: {
+      estado_crm: v('t-estado-crm'), cuenta_crm: v('t-cuenta-crm'), estado_agenda: v('t-estado-ag'),
+      cuenta_agenda: v('t-cuenta-ag'), no_encontrado: document.getElementById('t-no-enc').checked}});
+    const color = {cambiar: 'primary', sin_cambio: 'secondary', omitir: 'warning'}[r.accion] || 'danger';
+    document.getElementById('t-res').innerHTML = r.ok
+      ? `<span class="badge text-bg-${color}">${esc(r.accion)}</span> ${r.estado_nuevo ? '→ <b>' + esc(r.estado_nuevo) + '</b>' : ''}
+         <span class="text-muted">[${esc(r.regla)}]</span><br>${esc(r.motivo)}`
+      : `<span class="text-danger">${esc(r.error)}</span>`;
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Reporte diario{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h4 class="mb-0">Reporte de la mañana</h4>
+    <p class="text-muted small mb-0">Un solo correo al día, a la hora elegida, con lo que hizo el bot el <b>día anterior</b>:
+      ventas tomadas, consulta, estado inicial y estado final. No se envía en cada ejecución.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="{{ url_for('reporte.vista', fecha=dia_reporte.isoformat() if dia_reporte else none) }}">Vista previa</a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <form class="card shadow-sm" method="post" action="{{ url_for('reporte.guardar') }}">
+      <div class="card-body">
+        <h6 class="fw-semibold">Envío programado</h6>
+        <div class="row g-2 align-items-end mb-3">
+          <div class="col-auto"><div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="reporte_activo" value="1" id="r-activo" {{ 'checked' if c.reporte_activo }}>
+            <label class="form-check-label" for="r-activo">Enviar el reporte cada mañana</label></div></div>
+          <div class="col-auto"><label class="form-label small mb-0">Hora</label>
+            <input type="time" name="reporte_hora" class="form-control form-control-sm" value="{{ c.reporte_hora_txt }}"></div>
+          <div class="col"><label class="form-label small mb-0 d-block">Días</label>
+            {% for d in dias %}<div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" name="reporte_dias" value="{{ loop.index0 }}" id="rd{{ loop.index0 }}" {{ 'checked' if loop.index0 in c.dias_set }}>
+              <label class="form-check-label small" for="rd{{ loop.index0 }}">{{ d }}</label></div>{% endfor %}</div>
+        </div>
+        <div class="form-text mb-3">Si un día no se envía (servidor apagado, sin días marcados), el siguiente envío reporta el último día con actividad que no se haya enviado.</div>
+
+        <h6 class="fw-semibold">Destinatarios</h6>
+        <div class="row g-2 mb-3">
+          <div class="col-12"><label class="form-label small mb-0">Para</label>
+            <input name="reporte_para" class="form-control form-control-sm" value="{{ c.reporte_para or '' }}" placeholder="correo1@dominio.com, correo2@dominio.com"></div>
+          <div class="col-md-6"><label class="form-label small mb-0">CC</label>
+            <input name="reporte_cc" class="form-control form-control-sm" value="{{ c.reporte_cc or '' }}"></div>
+          <div class="col-md-6"><label class="form-label small mb-0">CCO</label>
+            <input name="reporte_cco" class="form-control form-control-sm" value="{{ c.reporte_cco or '' }}"></div>
+        </div>
+
+        <h6 class="fw-semibold">Contenido</h6>
+        <label class="form-label small mb-0">Asunto</label>
+        <input name="reporte_asunto" class="form-control form-control-sm" value="{{ c.reporte_asunto or '' }}" placeholder="{{ asunto_defecto }}">
+        <div class="form-text mb-2">Variables: {% for v, d in variables.items() %}<code title="{{ d }}">{{ '{' ~ v ~ '}' }}</code> {{ d }}{{ ', ' if not loop.last }}{% endfor %}</div>
+        {% for campo, texto in [('reporte_por_consulta', 'Resumen por consulta'), ('reporte_transiciones', 'Tabla estado inicial → estado final'),
+                                ('reporte_detalle_cambios', 'Detalle de las ventas que cambiaron de estado'),
+                                ('reporte_adjuntar', 'Adjuntar Excel con todas las ventas del día')] %}
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="{{ campo }}" value="1" id="{{ campo }}" {{ 'checked' if c[campo] }}>
+          <label class="form-check-label small" for="{{ campo }}">{{ texto }}</label></div>
+        {% endfor %}
+
+        <h6 class="fw-semibold mt-3">Cuenta que envía</h6>
+        <div class="mb-2">
+          <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="metodo" value="outlook" id="m-cuenta" {{ 'checked' if c.metodo != 'smtp' }}>
+            <label class="form-check-label small" for="m-cuenta">Una cuenta de Correos (Outlook o mail)</label></div>
+          <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="metodo" value="smtp" id="m-smtp" {{ 'checked' if c.metodo == 'smtp' }}>
+            <label class="form-check-label small" for="m-smtp">Servidor SMTP manual</label></div>
+        </div>
+        <div id="bloque-cuenta" class="mb-2">
+          <select name="sesion_correo_id" class="form-select form-select-sm">
+            <option value="">— Elegir —</option>
+            {% for s in sesiones %}<option value="{{ s.id }}" {{ 'selected' if s.id == c.sesion_correo_id }}>{{ s.nombre }} · {{ 'Outlook' if s.tipo == 'outlook' else 'mail' }}{{ ' · ' ~ s.correo if s.correo }} ({{ s.status }})</option>{% endfor %}
+          </select>
+          <div class="form-text"><b>Outlook</b>: envía con Microsoft Graph y queda en Elementos enviados.
+            <b>mail</b>: envía por SMTP al mismo servidor y con el mismo usuario/clave del IMAP (puerto y seguridad de abajo; el servidor se puede cambiar).
+            Las cuentas se agregan en <a href="{{ url_for('correos.index') }}">Correos</a>.</div>
+        </div>
+        <div class="row g-2">
+          <div class="col-md-5 bloque-smtp-host"><label class="form-label small mb-0">Servidor SMTP <span class="text-muted cuenta-only">(vacío = el del IMAP)</span></label>
+            <input name="smtp_host" class="form-control form-control-sm" value="{{ c.smtp_host or '' }}"></div>
+          <div class="col-md-2"><label class="form-label small mb-0">Puerto</label>
+            <input name="smtp_puerto" type="number" class="form-control form-control-sm" value="{{ c.smtp_puerto or 465 }}"></div>
+          <div class="col-md-5"><label class="form-label small mb-0">Seguridad</label>
+            <select name="smtp_seguridad" class="form-select form-select-sm">
+              {% for v, t in [('ssl', 'SSL (465)'), ('starttls', 'STARTTLS (587)'), ('ninguna', 'Ninguna')] %}
+              <option value="{{ v }}" {{ 'selected' if c.smtp_seguridad == v }}>{{ t }}</option>{% endfor %}</select></div>
+          <div class="col-md-4 smtp-only"><label class="form-label small mb-0">Usuario</label>
+            <input name="smtp_usuario" class="form-control form-control-sm" value="{{ c.smtp_usuario or '' }}" autocomplete="off"></div>
+          <div class="col-md-4 smtp-only"><label class="form-label small mb-0">Clave {{ '(guardada)' if c.tiene_clave }}</label>
+            <input name="smtp_clave" type="password" class="form-control form-control-sm" placeholder="{{ 'sin cambios' if c.tiene_clave }}" autocomplete="new-password"></div>
+          <div class="col-md-4"><label class="form-label small mb-0">Remitente (opcional)</label>
+            <input name="remitente" class="form-control form-control-sm" value="{{ c.remitente or '' }}"></div>
+        </div>
+        <div class="form-text" id="nota-smtp-cuenta">Para una cuenta Outlook se ignoran servidor, puerto y seguridad.</div>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Guardar</button></div>
+    </form>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card shadow-sm mb-3"><div class="card-body small">
+      <h6 class="fw-semibold">Estado</h6>
+      <div>Último envío: <b>{{ c.ultimo_envio.strftime('%d/%m/%Y %H:%M') if c.ultimo_envio else '—' }}</b></div>
+      <div>Último día reportado: <b>{{ c.reporte_ultimo_dia.strftime('%d/%m/%Y') if c.reporte_ultimo_dia else '—' }}</b></div>
+      <div>Día que se reportaría ahora: <b>{{ dia_reporte.strftime('%d/%m/%Y') if dia_reporte else 'ninguno (sin ventas registradas)' }}</b></div>
+      {% if c.ultimo_error %}<div class="alert alert-danger py-1 px-2 mt-2 mb-0">{{ c.ultimo_error }}</div>{% endif %}
+    </div></div>
+
+    <div class="card shadow-sm"><div class="card-body small">
+      <h6 class="fw-semibold">Enviar ahora</h6>
+      <label class="form-label mb-0">Día</label>
+      <input type="date" id="env-fecha" class="form-control form-control-sm mb-2" value="{{ dia_reporte.isoformat() if dia_reporte else '' }}">
+      <label class="form-label mb-0">Prueba: enviar solo a</label>
+      <div class="input-group input-group-sm mb-2">
+        <input id="env-prueba" class="form-control" placeholder="tu@correo.com" value="{{ usuario_actual.correo or '' }}">
+        <button class="btn btn-outline-primary" id="btn-prueba">Enviar prueba</button>
+      </div>
+      <button class="btn btn-sm btn-primary w-100" id="btn-enviar">Enviar a los destinatarios configurados</button>
+      <div id="env-res" class="mt-2"></div>
+      <div class="form-text">Guarda los cambios antes de probar: se usa la configuración guardada.</div>
+    </div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const radios = document.querySelectorAll('input[name="metodo"]');
+  const ajustar = () => {
+    const smtp = document.getElementById('m-smtp').checked;
+    document.getElementById('bloque-cuenta').classList.toggle('d-none', smtp);
+    document.querySelectorAll('.smtp-only').forEach(e => e.classList.toggle('d-none', !smtp));
+    document.querySelectorAll('.cuenta-only').forEach(e => e.classList.toggle('d-none', smtp));
+    document.getElementById('nota-smtp-cuenta').classList.toggle('d-none', smtp);
+  };
+  radios.forEach(r => r.addEventListener('change', ajustar)); ajustar();
+
+  const res = document.getElementById('env-res');
+  async function enviar(prueba) {
+    const fecha = document.getElementById('env-fecha').value;
+    if (!fecha) { res.innerHTML = '<div class="text-danger">Elige el día.</div>'; return; }
+    if (!prueba && !confirm(`¿Enviar el reporte del ${fecha} a todos los destinatarios?`)) return;
+    res.innerHTML = spinner('Enviando...');
+    const d = await api("{{ url_for('reporte.enviar') }}", {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({fecha, prueba})});
+    res.innerHTML = d.ok ? `<div class="text-success">Enviado: ${esc(d.asunto)}</div>` : `<div class="text-danger">${esc(d.error)}</div>`;
+  }
+  document.getElementById('btn-prueba').addEventListener('click', () => {
+    const p = document.getElementById('env-prueba').value.trim();
+    if (!p) { res.innerHTML = '<div class="text-danger">Escribe el correo de prueba.</div>'; return; }
+    enviar(p);
+  });
+  document.getElementById('btn-enviar').addEventListener('click', () => enviar(null));
+</script>
+{% endblock %}

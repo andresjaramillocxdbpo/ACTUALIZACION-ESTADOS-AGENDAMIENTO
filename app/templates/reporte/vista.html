@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Vista previa del reporte{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h4 class="mb-0">Vista previa · {{ fecha.strftime('%d/%m/%Y') }}</h4>
+    <p class="text-muted small mb-0">Así se vería el correo de ese día. No se envía nada.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <form method="get"><input type="date" name="fecha" class="form-control form-control-sm" value="{{ fecha.isoformat() }}" onchange="this.form.submit()"></form>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('reporte.index') }}">Volver</a>
+  </div>
+</div>
+<div class="card shadow-sm">
+  <div class="card-header small"><b>Asunto:</b> {{ c.asunto }}
+    {% if c.adjuntos %}<br><b>Adjuntos:</b> {% for a in c.adjuntos %}{{ a[0] }} ({{ (a[1]|length / 1024)|round(1) }} KB){{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>
+  <div class="card-body">{{ c.html|safe }}</div>
+</div>
+{% endblock %}

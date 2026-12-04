@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Cortes{% endblock %}
+{% block content %}
+{% set es_admin = usuario_actual.rol == 'admin' %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h4 class="mb-0">Cortes del día</h4>
+    <p class="text-muted small mb-0">Cada día las consultas toman del CRM <b>una sola vez</b> las ventas a trabajar (el corte), con su estado
+      inicial. Los ciclos del día solo reconsultan esas ventas; las que entran al CRM durante el día se toman en el corte de mañana.</p>
+  </div>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('ventas.index') }}">Ventas del día</a>
+</div>
+
+{% if es_admin %}
+<div class="card shadow-sm mb-3"><div class="card-body small">
+  <h6 class="fw-semibold">Corte de hoy ({{ hoy.strftime('%d/%m/%Y') }})</h6>
+  {% set c_hoy = cortes|selectattr('fecha', 'equalto', hoy)|first %}
+  {% if c_hoy %}
+    <p class="mb-2">Cargado a las {{ c_hoy.cargado_at.strftime('%H:%M') }} por {{ c_hoy.cargado_por }}: <b>{{ c_hoy.total }}</b> ventas.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post" action="{{ url_for('ventas.cargar') }}" data-confirm="¿Volver a correr las consultas y AGREGAR al corte de hoy las ventas que no estaban? Las ya cargadas no se tocan.">
+        <input type="hidden" name="modo" value="agregar"><button class="btn btn-sm btn-outline-primary">Agregar ventas nuevas</button></form>
+      <form method="post" action="{{ url_for('ventas.cargar') }}" data-confirm="¿REEMPLAZAR el corte de hoy? Se borra el seguimiento de hoy (estado inicial y actualizaciones) y se vuelven a tomar las ventas del CRM con su estado actual.">
+        <input type="hidden" name="modo" value="reemplazar"><button class="btn btn-sm btn-outline-danger" {{ 'disabled' if corriendo }}>Reemplazar corte de hoy</button></form>
+    </div>
+    <div class="form-text">Úsalo solo si cambiaste las consultas y no quieres esperar a mañana.{% if corriendo %} Hay un ciclo en ejecución.{% endif %}</div>
+  {% else %}
+    <p class="mb-2 text-warning-emphasis">Aún no se ha cargado. Se carga solo a la hora de inicio del día (Programación) o con el primer ciclo.</p>
+    <form method="post" action="{{ url_for('ventas.cargar') }}"><input type="hidden" name="modo" value="nuevo">
+      <button class="btn btn-sm btn-primary">Cargar corte de hoy</button></form>
+  {% endif %}
+</div></div>
+{% endif %}
+
+<form method="post" action="{{ url_for('ventas.eliminar') }}" id="form-eliminar">
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle small">
+      <thead class="table-light"><tr>
+        {% if es_admin %}<th><input class="form-check-input" type="checkbox" id="todos"></th>{% endif %}
+        <th>Día</th><th>Cargado</th><th class="text-end">Ventas</th><th>Por consulta</th><th class="text-end">Cambiaron</th>
+        <th class="text-end">Por la app</th><th class="text-end">Ciclos</th><th class="text-end">Resultados</th><th>Cierre</th><th>Reporte</th></tr></thead>
+      <tbody>
+      {% for c in cortes %}
+        <tr>
+          {% if es_admin %}<td><input class="form-check-input chk-fecha" type="checkbox" name="fechas" value="{{ c.fecha.isoformat() }}"></td>{% endif %}
+          <td><a href="{{ url_for('ventas.index', fecha=c.fecha.isoformat()) }}">{{ c.fecha.strftime('%d/%m/%Y') }}</a>
+            {% if c.fecha == hoy %}<span class="badge text-bg-primary">hoy</span>{% endif %}</td>
+          <td>{{ c.cargado_at.strftime('%H:%M') }} · {{ c.cargado_por }}</td>
+          <td class="text-end fw-semibold">{{ c.ventas }}</td>
+          <td>{% for k, n in (c.detalle_json.consultas or {}).items() %}<span class="badge text-bg-light border me-1">{{ k }}: {{ n }}</span>{% endfor %}
+            {% if c.detalle_json.errores %}<span class="text-danger" title="{{ c.detalle_json.errores|join('; ') }}">con errores</span>{% endif %}</td>
+          <td class="text-end">{{ c.cambiaron }}</td><td class="text-end">{{ c.aplicadas }}</td>
+          <td class="text-end">{{ c.ciclos }}</td><td class="text-end">{{ c.resultados }}</td>
+          <td>{{ c.cerrado_at.strftime('%d/%m %H:%M') if c.cerrado_at else ('en curso' if c.fecha == hoy else 'pendiente') }}</td>
+          <td>{{ c.reportado_at.strftime('%d/%m %H:%M') if c.reportado_at else '—' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="11" class="text-center text-muted py-4">No hay cortes.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if es_admin and cortes %}
+  <div class="card-footer d-flex flex-wrap gap-3 align-items-center small">
+    <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="resultados" value="1" id="c-res" checked>
+      <label class="form-check-label" for="c-res">Borrar también los ciclos y resultados de esos días</label></div>
+    <button class="btn btn-sm btn-outline-danger" id="btn-sel">Eliminar seleccionados</button>
+    <button class="btn btn-sm btn-danger" name="todos_pasados" value="1" id="btn-pasados">Eliminar todos los cortes pasados</button>
+    <span class="text-muted">El día ya reportado se puede borrar sin problema. Para hacerlo automático: "Guardar registro (días)" en Programación.</span>
+  </div>
+  {% endif %}
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const todos = document.getElementById('todos');
+  todos?.addEventListener('change', () => document.querySelectorAll('.chk-fecha').forEach(c => c.checked = todos.checked));
+  document.getElementById('btn-sel')?.addEventListener('click', e => {
+    const n = document.querySelectorAll('.chk-fecha:checked').length;
+    if (!n) { e.preventDefault(); alert('Selecciona al menos un día.'); return; }
+    if (!confirm(`¿Eliminar ${n} corte(s)? Se borran las ventas cargadas y su seguimiento` +
+                 (document.getElementById('c-res').checked ? ', y los ciclos y resultados de esos días.' : '.'))) e.preventDefault();
+  });
+  document.getElementById('btn-pasados')?.addEventListener('click', e => {
+    if (!confirm('¿Eliminar TODOS los cortes anteriores a hoy?' +
+                 (document.getElementById('c-res').checked ? ' También sus ciclos y resultados.' : ''))) e.preventDefault();
+  });
+</script>
+{% endblock %}

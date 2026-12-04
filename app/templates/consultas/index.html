@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Consultas{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Consultas al CRM</h4>
+    <p class="text-muted small mb-0">Qué ventas de hogar (con OT) entran al <a href="{{ url_for('ventas.cortes_index') }}">corte del día</a>. Se ejecutan
+      <b>una sola vez al día</b>, al iniciar el día; los ciclos solo reconsultan esas ventas. Corren las activas por orden; si una
+      venta sale en varias, queda registrada con la primera. Un cambio aquí aplica desde el corte de mañana.</p>
+  </div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-consulta"
+          data-fill='{"id":"","activo":1,"orden":0,"campo_fecha":"fecha_venta","dias":60}'>+ Nueva consulta</button>
+</div>
+
+{% if excluir_global %}
+<div class="alert alert-secondary small py-2">Además, ninguna consulta toma ventas en los <b>estados a excluir</b> de las
+  <a href="{{ url_for('reglas.index') }}">Reglas</a>: {{ excluir_global|join(', ') }}.</div>
+{% endif %}
+{% if error_crm %}<div class="alert alert-warning small py-2">No se pudieron leer los estados del CRM: {{ error_crm }}</div>{% endif %}
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead class="table-light"><tr><th>Orden</th><th>Nombre</th><th>Activa</th><th>Ventana</th><th>Incluir</th><th>Excluir</th>
+        <th>Condición</th><th>Última ejecución</th><th class="text-end">Acciones</th></tr></thead>
+      <tbody>
+      {% for c in consultas %}
+        <tr>
+          <td>{{ c.orden }}</td>
+          <td class="fw-semibold">{{ c.nombre }}</td>
+          <td><form method="post" action="{{ url_for('consultas.cambiar_activo', cid=c.id) }}">
+            <button class="btn btn-sm {{ 'btn-success' if c.activo else 'btn-outline-secondary' }}">{{ 'Activa' if c.activo else 'Inactiva' }}</button></form></td>
+          <td class="small">{{ campos[c.campo_fecha] }}<br>últimos {{ c.dias }} días</td>
+          <td class="small">{% for e in c.incluir_lista %}<span class="badge text-bg-success-subtle border me-1">{{ e }}</span>{% else %}<span class="text-muted">todos</span>{% endfor %}</td>
+          <td class="small">{% for e in c.excluir_lista %}<span class="badge text-bg-danger-subtle border me-1">{{ e }}</span>{% else %}<span class="text-muted">—</span>{% endfor %}</td>
+          <td class="small font-monospace text-truncate-250" title="{{ c.condicion_extra or '' }}">{{ c.condicion_extra or '—' }}</td>
+          <td class="small">{% if c.ultima_ejecucion %}{{ c.ultima_ejecucion.strftime('%d/%m %H:%M') }} · {{ c.ultimo_total if c.ultimo_total is not none else '?' }} ventas{% else %}—{% endif %}
+            {% if c.ultimo_error %}<br><span class="text-danger">{{ c.ultimo_error[:120] }}</span>{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-consulta"
+                    data-fill='{{ {"id": c.id, "nombre": c.nombre, "activo": c.activo, "orden": c.orden, "campo_fecha": c.campo_fecha,
+                                   "dias": c.dias, "condicion_extra": c.condicion_extra or "", "incluir": c.incluir_lista,
+                                   "excluir": c.excluir_lista}|tojson }}'>Editar</button>
+            <form method="post" action="{{ url_for('consultas.eliminar', cid=c.id) }}" class="d-inline" data-confirm="¿Eliminar la consulta {{ c.nombre }}?">
+              <button class="btn btn-sm btn-outline-danger">Eliminar</button></form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="9" class="text-center text-muted py-4">No hay consultas: los ciclos no tomarán ventas.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-consulta" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <form class="modal-content" method="post" action="{{ url_for('consultas.guardar') }}" id="form-consulta">
+      <div class="modal-header"><h5 class="modal-title">Consulta al CRM</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <input type="hidden" name="id">
+        <div class="row g-2 mb-3">
+          <div class="col-md-6"><label class="form-label small">Nombre</label><input name="nombre" class="form-control" required maxlength="100"></div>
+          <div class="col-md-2"><label class="form-label small">Orden</label><input name="orden" type="number" class="form-control"></div>
+          <div class="col-md-4 d-flex align-items-end"><div class="form-check">
+            <input class="form-check-input" type="checkbox" name="activo" value="1" id="c-activo">
+            <label class="form-check-label" for="c-activo">Activa</label></div></div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-md-6"><label class="form-label small">Filtrar por</label>
+            <select name="campo_fecha" class="form-select">{% for k, v in campos.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+          <div class="col-md-6"><label class="form-label small">Últimos (días)</label><input name="dias" type="number" min="1" max="365" class="form-control"></div>
+        </div>
+        <label class="form-label small fw-semibold">Estados del CRM</label>
+        <div class="border rounded mb-2" style="max-height: 260px; overflow:auto">
+          <table class="table table-sm table-borderless mb-0 small">
+            <thead class="table-light sticky-top"><tr><th>Estado</th><th class="text-center">Incluir</th><th class="text-center">Excluir</th></tr></thead>
+            <tbody>
+            {% for e in estados %}
+              <tr><td>{{ e.nombre }} <span class="text-muted">({{ e.ventas_60d }} ventas en 60 días)</span>
+                    {% if e.nombre in excluir_global %}<span class="badge text-bg-secondary">excluido en Reglas</span>{% endif %}</td>
+                <td class="text-center"><input class="form-check-input chk-incl" type="checkbox" name="estados_incluir" value="{{ e.nombre }}"></td>
+                <td class="text-center"><input class="form-check-input chk-excl" type="checkbox" name="estados_excluir" value="{{ e.nombre }}"></td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="row g-2 mb-1">
+          <div class="col-md-6"><input name="incluir_extra" class="form-control form-control-sm" placeholder="Incluir otros (separados por coma)"></div>
+          <div class="col-md-6"><input name="excluir_extra" class="form-control form-control-sm" placeholder="Excluir otros (separados por coma)"></div>
+        </div>
+        <div class="form-text mb-3"><b>Incluir</b>: solo ventas en esos estados (ninguno marcado = todos). <b>Excluir</b>: nunca ventas en esos estados.</div>
+        <label class="form-label small">Condición SQL adicional (opcional)</label>
+        <textarea name="condicion_extra" rows="2" class="form-control font-monospace small" placeholder="p. ej.  n.nombre = 'BOGOTA'  AND vh.region = 'CENTRO'"></textarea>
+        <div class="form-text">Se agrega con AND. Alias: <code>vh</code> = ventas_hogar, <code>e</code> = estados, <code>n</code> = negocios. Solo condiciones (sin ';' ni comentarios); corre en modo solo lectura.</div>
+        <div id="probar-res" class="small mt-3"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-primary" id="btn-probar">Probar (sin guardar)</button>
+        <button class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const form = document.getElementById('form-consulta');
+  const res = document.getElementById('probar-res');
+  // Al editar: marcar las casillas de estados (data-fill solo llena campos simples)
+  document.getElementById('modal-consulta').addEventListener('show.bs.modal', e => {
+    const d = JSON.parse(e.relatedTarget?.dataset.fill || '{}');
+    const marcar = (nombre, lista, extra) => {
+      const sobrantes = [...(lista || [])];
+      form.querySelectorAll(`input[name="${nombre}"]`).forEach(c => {
+        c.checked = sobrantes.includes(c.value);
+        if (c.checked) sobrantes.splice(sobrantes.indexOf(c.value), 1);
+      });
+      form.elements[extra].value = sobrantes.join(', ');  // estados que no están en la lista
+    };
+    setTimeout(() => { marcar('estados_incluir', d.incluir, 'incluir_extra'); marcar('estados_excluir', d.excluir, 'excluir_extra'); }, 0);
+    res.innerHTML = '';
+  });
+  document.querySelectorAll('.chk-excl, .chk-incl').forEach(c => c.addEventListener('change', () => {
+    if (!c.checked) return;
+    c.closest('tr').querySelector(c.classList.contains('chk-excl') ? '.chk-incl' : '.chk-excl').checked = false;
+  }));
+  document.getElementById('btn-probar').addEventListener('click', async () => {
+    res.innerHTML = spinner('Consultando el CRM...');
+    const d = await api("{{ url_for('consultas.probar') }}", {method: 'POST', body: new FormData(form)});
+    if (!d.ok) { res.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(d.error)}</div>`; return; }
+    res.innerHTML = `<div class="alert alert-success py-2 mb-2"><b>${d.total}</b> ventas (${d.ots} OTs)</div>
+      <div class="mb-1">${d.por_estado.map(([e, n]) => `<span class="badge text-bg-light border me-1">${esc(e)}: ${n}</span>`).join('')}</div>
+      <table class="table table-sm mb-0"><thead><tr><th>Venta</th><th>OT</th><th>Cuenta</th><th>Estado</th></tr></thead><tbody>
+      ${d.muestra.map(m => `<tr><td>${m.id}</td><td>${esc(m.ot)}</td><td>${esc(m.cuenta)}</td><td>${esc(m.estado)}</td></tr>`).join('')}</tbody></table>`;
+  });
+</script>
+{% endblock %}

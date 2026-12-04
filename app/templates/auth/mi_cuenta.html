@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Mi cuenta{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6 col-lg-5">
+    <div class="card shadow-sm mb-3"><div class="card-body small">
+      <h5 class="mb-2">Mi cuenta</h5>
+      <div><b>Usuario:</b> {{ usuario_actual.usuario }}</div>
+      <div><b>Nombre:</b> {{ usuario_actual.nombre }}</div>
+      <div><b>Rol:</b> {{ ROLES[usuario_actual.rol] }}</div>
+    </div></div>
+    <form class="card shadow-sm" method="post" action="{{ url_for('auth.cambiar_clave') }}" autocomplete="off">
+      <div class="card-body">
+        <h6>Cambiar clave</h6>
+        <div class="mb-2"><label class="form-label small">Clave actual</label>
+          <input name="actual" type="password" class="form-control" required autocomplete="current-password"></div>
+        <div class="mb-2"><label class="form-label small">Nueva clave (mínimo 8)</label>
+          <input name="nueva" type="password" class="form-control" required minlength="8" autocomplete="new-password"></div>
+        <div class="mb-3"><label class="form-label small">Repite la nueva clave</label>
+          <input name="nueva2" type="password" class="form-control" required minlength="8" autocomplete="new-password"></div>
+        <button class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

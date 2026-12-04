@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Sin permiso{% endblock %}
+{% block content %}
+<div class="text-center mt-5">
+  <h4>No tienes permiso para esta sección</h4>
+  <p class="text-muted">Tu rol es de solo consulta. Pide a un administrador si necesitas cambiar algo.</p>
+  <a class="btn btn-primary" href="{{ url_for('panel.index') }}">Ir al panel</a>
+</div>
+{% endblock %}

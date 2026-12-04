@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Panel{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0">Panel</h4>
+  <form class="d-flex gap-2" method="get">
+    <input type="date" name="fecha" class="form-control form-control-sm" value="{{ fecha.isoformat() }}" onchange="this.form.submit()">
+  </form>
+</div>
+
+{% if p.modo == 'simulacion' %}
+<div class="alert alert-info py-2">Modo <b>simulación</b>: los ciclos programados deciden pero <b>no escriben</b> en el CRM.
+  {% if usuario_actual.rol == 'admin' %}Se cambia en <a href="{{ url_for('programacion.index') }}">Programación</a>.{% endif %}</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  {% set tarjetas = [('Ciclos del día', t.ciclos, 'secondary'), ('Cambios aplicados', t.aplicados, 'success'),
+                     ('Cambios simulados', t.simulados, 'info'), ('No aplicados', t.no_aplicados, 'warning'),
+                     ('Ventas con error', t.errores, 'danger')] %}
+  {% for titulo, valor, color in tarjetas %}
+  <div class="col-6 col-md">
+    <div class="card shadow-sm border-{{ color }}"><div class="card-body py-2">
+      <div class="small text-muted">{{ titulo }}</div>
+      <div class="fs-4 fw-semibold">{{ (valor or 0)|int }}</div>
+    </div></div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold">Último ciclo</div>
+      <div class="card-body small">
+        {% if ultimo %}
+          <div>#{{ ultimo.id }} · {{ ultimo.inicio.strftime('%d/%m %H:%M') }} · {{ ultimo.origen }} ·
+            <span class="badge text-bg-{{ 'info' if ultimo.modo == 'simulacion' else 'primary' }}">{{ ultimo.modo }}</span>
+            <span class="badge text-bg-{{ {'ok': 'success', 'corriendo': 'warning'}.get(ultimo.estado, 'danger') }}">{{ ultimo.estado }}</span></div>
+          <div class="text-muted mt-1">{{ ultimo.mensaje or '' }}</div>
+        {% else %}<span class="text-muted">Aún no hay ciclos.</span>{% endif %}
+        <div class="mt-2">{% if p.activo %}Próximo ciclo: <b>{{ proximo or 'fuera de horario' }}</b>{% else %}Ejecución automática apagada.{% endif %}</div>
+      </div>
+    </div>
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold">Decisiones del último ciclo del día por regla</div>
+      <table class="table table-sm mb-0 small">
+        <thead class="table-light"><tr><th>Regla</th><th>Acción</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody>
+        {% for r in por_regla %}
+          <tr><td>{{ r.regla or '—' }}</td><td>{{ r.accion }}</td><td class="text-end">{{ r.n }}</td></tr>
+        {% else %}<tr><td colspan="3" class="text-muted text-center">Sin datos.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold">Cambios aplicados en el CRM</div>
+      <table class="table table-sm mb-0 small">
+        <thead class="table-light"><tr><th>De</th><th>A</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody>
+        {% for r in por_destino %}
+          <tr><td>{{ r.estado_crm }}</td><td><b>{{ r.estado_nuevo }}</b></td><td class="text-end">{{ r.n }}</td></tr>
+        {% else %}<tr><td colspan="3" class="text-muted text-center">Ningún cambio aplicado este día.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between"><span class="fw-semibold">Últimos cambios aplicados</span>
+        <a class="small" href="{{ url_for('resultados.index', fecha=fecha.isoformat(), accion='cambiar', aplicado=1) }}">ver todos</a></div>
+      <div class="table-responsive">
+      <table class="table table-sm mb-0 small">
+        <thead class="table-light"><tr><th>Hora</th><th>Venta</th><th>OT</th><th>De → A</th><th>Regla</th></tr></thead>
+        <tbody>
+        {% for r in ultimos %}
+          <tr><td>{{ r.creado_at.strftime('%H:%M') }}</td><td>{{ r.venta_id }}</td><td>{{ r.ot }}</td>
+            <td>{{ r.estado_crm }} → <b>{{ r.estado_nuevo }}</b></td><td>{{ r.regla }}</td></tr>
+        {% else %}<tr><td colspan="5" class="text-muted text-center">—</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

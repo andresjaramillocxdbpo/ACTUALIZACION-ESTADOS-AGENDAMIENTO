@@ -1,0 +1,18 @@
+{
+    "estados a excluir":[
+        "INSTALADO",
+        "PENDIENTE BACK",
+        "PENDIENTE DIG",
+        "RECUPERADA"
+    ],
+
+    "conversor de estados":{
+        "AGENDADO":["AGENDADO","REPROGRAMADA"],
+        "INSTALADO":["COMPLETADO"],
+        "OT CANCELADA":[],
+        "NO AGENDADO":["NO AGENDADO"],
+        "NO INSTALADO":["NO REALIZADO"],
+        "INICIADO":["INICIADO"],
+        "NO ENCONTRADO AGENDAMIENTO":[]
+    }
+}

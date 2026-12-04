@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Usuarios{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Usuarios de agendamiento</h4>
+    <p class="text-muted small mb-0">Usuarios de moduloagenda. Los activos se reparten las OTs en cada ciclo; cada uno recibe su PIN desde su sesión de correo.</p>
+  </div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-usuario"
+          data-fill='{"id":"","isactive":1}'>+ Nuevo usuario</button>
+</div>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr><th>Usuario</th><th>Activo</th><th>Sesión de correo</th><th>Último login OK</th><th>Último error</th><th class="text-end">Acciones</th></tr>
+      </thead>
+      <tbody>
+      {% for u in usuarios %}
+        <tr>
+          <td class="fw-semibold">{{ u.usuario }}</td>
+          <td>
+            <form method="post" action="{{ url_for('usuarios.cambiar_activo', uid=u.id) }}" class="d-inline">
+              <button class="btn btn-sm {{ 'btn-success' if u.isactive else 'btn-outline-secondary' }}">{{ 'Activo' if u.isactive else 'Inactivo' }}</button>
+            </form>
+          </td>
+          <td>
+            {% if u.sesion_nombre %}{{ u.sesion_nombre }} <span class="badge text-bg-light border">{{ u.sesion_tipo }}</span>
+            {% else %}<span class="text-danger small">Sin sesión asignada</span>{% endif %}
+          </td>
+          <td class="small">{{ u.ultimo_login_ok or '—' }}</td>
+          <td class="small text-danger text-truncate-200" title="{{ u.ultimo_error or '' }}">{{ u.ultimo_error or '' }}</td>
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-outline-primary btn-probar" data-id="{{ u.id }}" data-usuario="{{ u.usuario }}">Probar login</button>
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-usuario"
+                    data-fill='{{ {"id": u.id, "usuario": u.usuario, "sesion_correo_id": u.sesion_correo_id or "", "isactive": u.isactive}|tojson }}'>Editar</button>
+            <form method="post" action="{{ url_for('usuarios.eliminar', uid=u.id) }}" class="d-inline"
+                  data-confirm="¿Eliminar el usuario {{ u.usuario }}?">
+              <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">No hay usuarios. Crea uno con "Nuevo usuario".</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-usuario" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ url_for('usuarios.guardar') }}" autocomplete="off">
+      <div class="modal-header"><h5 class="modal-title">Usuario de agendamiento</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <input type="hidden" name="id">
+        <div class="mb-3"><label class="form-label">Usuario</label>
+          <input name="usuario" class="form-control" required></div>
+        <div class="mb-3"><label class="form-label">Clave</label>
+          <input name="clave" type="password" class="form-control" autocomplete="new-password">
+          <div class="form-text">Al editar, déjala vacía para conservar la actual. Se guarda cifrada.</div></div>
+        <div class="mb-3"><label class="form-label">Sesión de correo (de dónde sale el PIN)</label>
+          <select name="sesion_correo_id" class="form-select">
+            <option value="">— Sin asignar —</option>
+            {% for s in sesiones %}
+            <option value="{{ s.id }}">{{ s.nombre }} · {{ s.tipo }} · {{ s.correo or 'sin cuenta' }} ({{ s.status }})</option>
+            {% endfor %}
+          </select>
+          {% if not sesiones %}<div class="form-text text-danger">Primero crea una sesión en <a href="{{ url_for('correos.index') }}">Correos</a>.</div>{% endif %}
+        </div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="isactive" value="1" id="u-activo">
+          <label class="form-check-label" for="u-activo">Activo (participa en los ciclos)</label></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-probar" tabindex="-1">
+  <div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Probar login</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body" id="probar-body"></div>
+  </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const modalProbar = new bootstrap.Modal('#modal-probar');
+  const body = document.getElementById('probar-body');
+  document.querySelectorAll('.btn-probar').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm(`Se hará un login real con ${btn.dataset.usuario}: moduloagenda enviará un PIN al correo. ¿Continuar?`)) return;
+    body.innerHTML = spinner('Iniciando sesión y esperando el PIN (puede tardar hasta 3 minutos)...');
+    modalProbar.show();
+    const d = await api(`{{ url_for('usuarios.index') }}${btn.dataset.id}/probar`, {method: 'POST'});
+    const pasos = (d.pasos || []).map(esc).join('\n');
+    body.innerHTML = (d.ok
+      ? '<p class="text-success fw-bold">✓ Login correcto</p>'
+      : `<p class="text-danger fw-bold">✗ ${esc(d.error)}</p>`) + (pasos ? `<pre class="log">${pasos}</pre>` : '');
+    modalProbar._element.addEventListener('hidden.bs.modal', () => location.reload(), {once: true});
+  }));
+</script>
+{% endblock %}

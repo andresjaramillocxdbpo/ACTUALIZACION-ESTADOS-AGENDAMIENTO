@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Iniciar sesión{% endblock %}
+{% block content %}
+<div class="row justify-content-center mt-4">
+  <div class="col-sm-8 col-md-5 col-lg-4">
+    <form class="card shadow-sm" method="post">
+      <div class="card-body">
+        <h5 class="mb-3">Iniciar sesión</h5>
+        <div class="mb-3"><label class="form-label">Usuario</label>
+          <input name="usuario" class="form-control" value="{{ usuario }}" required autofocus autocomplete="username"></div>
+        <div class="mb-3"><label class="form-label">Clave</label>
+          <input name="clave" type="password" class="form-control" required autocomplete="current-password"></div>
+        <button class="btn btn-primary w-100">Entrar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
