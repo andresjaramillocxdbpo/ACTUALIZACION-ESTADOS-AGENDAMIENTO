@@ -82,6 +82,8 @@ actualiza ni se registra nada):
 - `ventas_hogar`: `fk_estado_venta`, los datos de agendamiento que cambien (`estado_agenda`,
   `franja_agenda`, `resultado_de_la_visita`, `notas_agendamiento` + `fecha_actualizacion_agendamiento`) y
   `fecha_actualizacion`. Un dato de agendamiento vacío no borra el que ya tiene la venta.
+  Cuando la venta queda **INSTALADO**, `fecha_agenda` toma la **Fecha Programada** de agendamiento
+  (como fecha; si no se reconoce, no se toca).
 - `ventas_hogar_historial`: una fila cuando cambia el estado.
 - `log_cambios_ventas`: `accion = 'Actualización automática agendamiento'`, con `informacion_anterior` / `informacion_nueva`
   en JSON solo con los campos que cambiaron más `fecha_actualizacion` (ISO UTC, como el CRM), y

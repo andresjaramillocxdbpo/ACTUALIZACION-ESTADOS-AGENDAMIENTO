@@ -116,7 +116,9 @@ def test_toca_ciclo_intervalo():
 
 # ── Escritura en el CRM: solo lo que cambia ───────────────────────────────────
 
-from app.services.crm import diferencias, iso_crm  # noqa: E402
+from datetime import date  # noqa: E402
+
+from app.services.crm import diferencias, fecha_agenda_desde, iso_crm, valor_log  # noqa: E402
 
 
 def test_diferencias_cambio_de_estado_y_agenda():
@@ -131,6 +133,46 @@ def test_diferencias_sin_cambios_y_vacios_no_borran():
     assert diferencias(actual, "AGENDADO", None, {"estado": "AGENDADO", "franja": "AM", "resultado": "r", "notas": "n"}) == {}
     assert diferencias(actual, "AGENDADO", None, None) == {}               # sin datos de agenda: no se borra nada
     assert diferencias(actual, "AGENDADO", "AGENDADO", {"estado": " "}) == {}
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("05-NOV-2026", date(2026, 11, 5)),          # formato real de moduloagenda
+    ("5-dic-2026", date(2026, 12, 5)),
+    ("12-ENE-2027 08:00", date(2027, 1, 12)),
+    ("01-AGO-2026", date(2026, 8, 1)), ("01-AUG-2026", date(2026, 8, 1)),
+    ("05-XYZ-2026", None),
+    ("2026-12-05", date(2026, 12, 5)),
+    ("2026-12-05 08:00:00", date(2026, 12, 5)),
+    ("05/12/2026", date(2026, 12, 5)),
+    ("5-12-2026 14:30", date(2026, 12, 5)),
+    ("", None), (None, None), ("sin fecha", None), ("31/02/2026", None),
+])
+def test_fecha_agenda_desde(texto, esperado):
+    assert fecha_agenda_desde(texto) == esperado
+
+
+def test_instalado_actualiza_fecha_agenda():
+    actual = {"estado_agenda": "AGENDADO", "fecha_agenda": date(2026, 12, 6)}
+    d = diferencias(actual, "AGENDADO", "INSTALADO", {"estado": "COMPLETADO", "fecha_programada": "2026-12-05"})
+    assert d["fecha_agenda"] == (date(2026, 12, 6), date(2026, 12, 5))
+    # misma fecha (aunque el CRM la devuelva como datetime): no cambia
+    actual["fecha_agenda"] = datetime(2026, 12, 5)
+    assert "fecha_agenda" not in diferencias(actual, "AGENDADO", "INSTALADO", {"fecha_programada": "05/12/2026"})
+    # fecha no reconocida: no se toca
+    assert "fecha_agenda" not in diferencias(actual, "AGENDADO", "INSTALADO", {"fecha_programada": "pendiente"})
+
+
+def test_otro_estado_no_actualiza_fecha_agenda():
+    actual = {"estado_agenda": "AGENDADO", "fecha_agenda": date(2026, 12, 6)}
+    for nuevo in ("AGENDADO", "NO INSTALADO", None):
+        d = diferencias(actual, "AGENDADO", nuevo, {"estado": "REPROGRAMADA", "fecha_programada": "2026-12-09"})
+        assert "fecha_agenda" not in d
+
+
+def test_valor_log_fecha_agenda_como_el_crm():
+    assert valor_log("fecha_agenda", date(2026, 12, 6), False) == "2026-12-06"
+    assert valor_log("fecha_agenda", date(2026, 12, 5), True) == "2026-12-05T05:00:00.000Z"
+    assert valor_log("estado_agenda", "COMPLETADO", True) == "COMPLETADO"
 
 
 def test_iso_crm():
