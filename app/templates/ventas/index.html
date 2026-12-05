@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_ui.html" import estado, paginacion %}
 {% block title %}Ventas del día{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -12,9 +13,10 @@
       {% elif r.cerrado %}Día cerrado: el estado final se leyó del CRM después de medianoche.
       {% elif r.total %}<span class="text-warning-emphasis">Aún sin cierre.</span>{% endif %}</p>
   </div>
-  <div class="d-flex gap-2 align-items-center">
-    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('ventas.cortes_index') }}">Cortes</a>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
     <form method="get"><input type="date" name="fecha" class="form-control form-control-sm" value="{{ fecha.isoformat() }}" onchange="this.form.submit()"></form>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('ventas.cortes_index') }}">Cortes</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('ventas.exportar', **request.args) if request.args else url_for('ventas.exportar', fecha=fecha.isoformat()) }}">Exportar CSV</a>
     {% if usuario_actual.rol == 'admin' and not es_hoy and r.total %}
     <form method="post" action="{{ url_for('ventas.cerrar') }}" data-confirm="¿Volver a leer del CRM el estado final de las {{ r.total }} ventas de este día?">
       <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}"><button class="btn btn-sm btn-outline-secondary">Actualizar estado final</button></form>
@@ -22,95 +24,133 @@
   </div>
 </div>
 
+{# ── Cifras del día (clic = filtrar) ── #}
 <div class="row g-3 mb-3">
-  {% for titulo, valor, color in [('Ventas del corte', r.total, 'secondary'), ('Consultadas en agendamiento', r.consultadas, 'secondary'),
-                                  ('Cambiaron de estado', r.cambiaron, 'primary'), ('Cambiadas por la app', r.aplicados, 'success'),
-                                  ('Propuestas sin aplicar', r.propuestos, 'info')] %}
-  <div class="col-6 col-md"><div class="card shadow-sm border-{{ color }}"><div class="card-body py-2">
-    <div class="small text-muted">{{ titulo }}</div><div class="fs-4 fw-semibold">{{ valor }}</div></div></div></div>
+  {% for titulo, valor, color, solo in [('Ventas del corte', r.total, 'secondary', None),
+                                         ('Consultadas en agendamiento', r.consultadas, 'secondary', None),
+                                         ('Cambiaron de estado', r.cambiaron, 'primary', 'cambiaron'),
+                                         ('Cambiadas por la app', r.aplicados, 'success', 'aplicados'),
+                                         ('Propuestas sin aplicar', r.propuestos, 'info', 'propuestos')] %}
+  <div class="col-6 col-md">
+    <a class="card shadow-sm h-100 text-decoration-none border-0 border-start border-4 border-{{ color }}"
+       href="{{ url_con(solo=solo, pagina=None) }}">
+      <div class="card-body py-2">
+        <div class="small text-muted">{{ titulo }}</div>
+        <div class="fs-4 fw-semibold text-body">{{ valor }}</div>
+      </div></a>
+  </div>
   {% endfor %}
 </div>
 
 <div class="row g-3 mb-3">
   <div class="col-lg-5">
-    <div class="card shadow-sm h-100"><div class="card-header fw-semibold">Por consulta</div>
-      <table class="table table-sm mb-0 small"><thead class="table-light"><tr><th>Consulta</th><th class="text-end">Ventas</th><th class="text-end">Cambiaron</th><th class="text-end">Por la app</th></tr></thead>
+    <div class="card shadow-sm h-100"><div class="card-header fw-semibold bg-body">Por consulta</div>
+      <table class="table table-sm align-middle mb-0 tabla-datos"><thead><tr><th>Consulta</th><th class="text-end">Ventas</th><th class="text-end">Cambiaron</th><th class="text-end">Por la app</th></tr></thead>
         <tbody>{% for k, v in r.por_consulta.items() %}<tr><td>{{ k }}</td><td class="text-end">{{ v.total }}</td><td class="text-end">{{ v.cambiaron }}</td><td class="text-end">{{ v.aplicados }}</td></tr>
-        {% else %}<tr><td colspan="4" class="text-muted text-center">Sin ventas este día.</td></tr>{% endfor %}</tbody></table>
+        {% else %}<tr><td colspan="4" class="text-muted text-center py-3">Sin ventas este día.</td></tr>{% endfor %}</tbody></table>
     </div>
   </div>
   <div class="col-lg-7">
-    <div class="card shadow-sm h-100"><div class="card-header fw-semibold">Estado inicial → estado final</div>
+    <div class="card shadow-sm h-100"><div class="card-header fw-semibold bg-body">Estado inicial → estado final</div>
       <div style="max-height: 260px; overflow:auto">
-      <table class="table table-sm mb-0 small"><thead class="table-light sticky-top"><tr><th>Inicial</th><th>Final</th><th class="text-end">Ventas</th></tr></thead>
+      <table class="table table-sm align-middle mb-0 tabla-datos"><thead><tr><th>Cambio</th><th class="text-end">Ventas</th></tr></thead>
         <tbody>{% for (a, b), n in r.transiciones %}
-          <tr class="{{ 'fw-semibold' if a != b }}"><td>{{ a }}</td><td>{{ b }}</td><td class="text-end">
-            <a href="{{ url_for('ventas.index', fecha=fecha.isoformat(), inicial=a if a != '—' else '', final=b if b != '—' else '') }}">{{ n }}</a></td></tr>
-        {% else %}<tr><td colspan="3" class="text-muted text-center">—</td></tr>{% endfor %}</tbody></table>
+          <tr><td class="text-nowrap">{{ estado(a if a != '—' else None) }}{% if a != b %}<span class="flecha">→</span>{{ estado(b if b != '—' else None) }}{% else %} <span class="text-muted small">sin cambio</span>{% endif %}</td>
+            <td class="text-end"><a class="fw-semibold" href="{{ url_for('ventas.index', fecha=fecha.isoformat(), inicial=a if a != '—' else '', final=b if b != '—' else '') }}">{{ n }}</a></td></tr>
+        {% else %}<tr><td colspan="2" class="text-muted text-center py-3">—</td></tr>{% endfor %}</tbody></table>
       </div>
     </div>
   </div>
 </div>
 
+{# ── Filtros ── #}
 <form class="card shadow-sm mb-3" method="get">
   <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
   <div class="card-body row g-2 align-items-end small">
     {% for campo, titulo in [('consulta', 'Consulta'), ('inicial', 'Estado inicial'), ('final', 'Estado final')] %}
-    <div class="col-6 col-md-2"><label class="form-label">{{ titulo }}</label>
+    <div class="col-6 col-md-4 col-lg-2"><label class="form-label mb-1">{{ titulo }}</label>
       <select name="{{ campo }}" class="form-select form-select-sm"><option value="">Todos</option>
         {% for o in opciones[campo] %}<option {{ 'selected' if f[campo] == o }}>{{ o }}</option>{% endfor %}</select></div>
     {% endfor %}
-    <div class="col-6 col-md-2"><label class="form-label">Mostrar</label>
+    <div class="col-6 col-md-4 col-lg-2"><label class="form-label mb-1">Mostrar</label>
       <select name="solo" class="form-select form-select-sm"><option value="">Todas</option>
         <option value="cambiaron" {{ 'selected' if f.solo == 'cambiaron' }}>Solo las que cambiaron</option>
-        <option value="aplicados" {{ 'selected' if f.solo == 'aplicados' }}>Solo cambiadas por la app</option></select></div>
-    <div class="col-6 col-md-2"><label class="form-label">Venta / OT / cuenta</label><input name="q" value="{{ f.q }}" class="form-control form-control-sm"></div>
-    <div class="col-6 col-md-2 d-flex gap-1"><button class="btn btn-sm btn-primary">Filtrar</button>
-      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('ventas.exportar', **request.args) if request.args else url_for('ventas.exportar', fecha=fecha.isoformat()) }}">CSV</a></div>
+        <option value="aplicados" {{ 'selected' if f.solo == 'aplicados' }}>Solo cambiadas por la app</option>
+        <option value="propuestos" {{ 'selected' if f.solo == 'propuestos' }}>Solo con propuesta sin aplicar</option></select></div>
+    <div class="col-6 col-md-4 col-lg-2"><label class="form-label mb-1">Venta, OT o cuenta</label>
+      <input name="q" value="{{ f.q }}" class="form-control form-control-sm" placeholder="Buscar…"></div>
+    <div class="col-6 col-md-4 col-lg-2 d-flex gap-2">
+      <button class="btn btn-sm btn-primary flex-fill">Filtrar</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('ventas.index', fecha=fecha.isoformat()) }}">Limpiar</a></div>
   </div>
 </form>
 
-<div class="small text-muted mb-1">{{ total_filtradas }} ventas{% if total_filtradas > limite %} (se muestran {{ limite }}; exporta para ver todas){% endif %}</div>
+{# ── Tabla ── #}
 <div class="card shadow-sm">
-  <div class="table-responsive">
-    <table class="table table-sm table-hover mb-0 small">
-      <thead class="table-light"><tr><th>Venta</th><th>OT</th><th>Cuenta</th><th>Negocio</th><th>Consulta</th><th>Inicial</th><th>Final</th>
-        <th>Propuesto</th><th>Agendamiento</th><th>Regla</th><th>Actualizaciones</th></tr></thead>
+  <div class="contenedor-tabla table-responsive">
+    <table class="table table-hover align-middle mb-0 tabla-datos">
+      <thead><tr>
+        <th>Venta / OT</th>
+        <th>Cuenta / negocio</th>
+        <th>Agendamiento</th>
+        <th>Estado del día</th>
+        <th>Regla y motivo</th>
+        <th>Seguimiento</th>
+      </tr></thead>
       <tbody>
       {% for v in filas %}
+        {% set cambio = (v.estado_final_dia or '') != (v.estado_inicial or '') %}
+        {% set propone = v.estado_propuesto and v.estado_propuesto != v.estado_final_dia %}
         <tr>
-          <td>{{ v.venta_id }}<div class="text-muted">{{ v.fecha_venta.strftime('%d/%m') if v.fecha_venta else '' }}</div></td>
-          <td><a href="{{ url_for('resultados.index', fecha=fecha.isoformat(), q=v.ot) }}">{{ v.ot }}</a></td>
-          <td>{{ v.cuenta_crm or '—' }}</td><td>{{ v.negocio or '—' }}</td><td>{{ v.consulta_nombre or '—' }}</td>
-          <td>{{ v.estado_inicial or '—' }}</td>
-          <td class="{{ 'fw-semibold text-primary' if v.estado_final_dia != v.estado_inicial }}">{{ v.estado_final_dia or '—' }}
-            {% if v.cambios_aplicados %}<span class="badge text-bg-success" title="Cambiada por la app">app</span>{% endif %}</td>
-          <td class="{{ 'text-info-emphasis' if v.estado_propuesto != v.estado_final_dia }}">{{ v.estado_propuesto or '—' }}</td>
-          <td>{{ v.estado_agenda or '—' }}</td>
-          <td class="text-truncate-250" title="{{ v.ultimo_motivo or '' }}">{{ v.ultima_regla or v.ultima_accion or '' }}</td>
+          <td>
+            <a class="fw-semibold mono text-decoration-none" href="{{ url_for('resultados.index', fecha=fecha.isoformat(), q=v.ot) }}"
+               title="Ver sus resultados">{{ v.ot }}</a>
+            <span class="sub">Venta {{ v.venta_id }}{% if v.fecha_venta %} · {{ v.fecha_venta.strftime('%d/%m') }}{% endif %}</span>
+          </td>
+          <td>
+            <span class="mono">{{ v.cuenta_crm or '—' }}</span>
+            <span class="sub" title="{{ v.consulta_nombre or '' }}">{{ v.negocio or '—' }}</span>
+          </td>
+          <td><span class="fw-semibold">{{ v.estado_agenda or '—' }}</span></td>
           <td class="text-nowrap">
+            {{ estado(v.estado_inicial) }}
+            {% if cambio %}<span class="flecha">→</span>{{ estado(v.estado_final_dia) }}{% endif %}
+            {% if v.cambios_aplicados %}<span class="badge rounded-pill text-bg-success ms-1" title="Cambiada por la app en el CRM">app</span>{% endif %}
+            {% if propone %}<span class="sub text-info-emphasis" title="Lo que decidió el último ciclo y no se aplicó (simulación o no aplicado)">
+              ⇢ propone {{ v.estado_propuesto }}</span>{% endif %}
+          </td>
+          <td class="motivo">
+            {% if v.ultima_regla %}<span class="badge text-bg-light border fw-normal">{{ REGLAS.get(v.ultima_regla, v.ultima_regla) }}</span>
+            {% elif v.ultima_accion %}<span class="badge text-bg-light border fw-normal">{{ v.ultima_accion }}</span>{% endif %}
+            {% if v.ultimo_motivo %}<span class="sub">{{ v.ultimo_motivo }}</span>{% endif %}
+          </td>
+          <td class="text-nowrap small">
             {% if v.consultas_hechas %}
-            <details><summary>{{ v.consultas_hechas }} consulta{{ 's' if v.consultas_hechas != 1 }} · {{ v.historial|length }} cambio{{ 's' if v.historial|length != 1 }}
-                <span class="text-muted">(última {{ v.ultimo_visto.strftime('%H:%M') }})</span></summary>
-              <ul class="mb-0 ps-3">{% for e in v.historial %}
+            <details><summary class="text-body-secondary">{{ v.consultas_hechas }} consulta{{ 's' if v.consultas_hechas != 1 }} · {{ v.historial|length }} cambio{{ 's' if v.historial|length != 1 }}
+                <span class="text-muted">· {{ v.ultimo_visto.strftime('%H:%M') }}</span></summary>
+              <ul class="mb-0 ps-3 mt-1">{% for e in v.historial %}
                 <li><span class="text-muted">{{ (e.hora or '')[11:16] }}</span> agenda <b>{{ e.agenda or '—' }}</b>
                   {% if e.accion == 'cambiar' %}→ <b>{{ e.propuesto }}</b> <span class="badge {{ 'text-bg-success' if e.aplicado else 'text-bg-info' }}">{{ 'aplicado' if e.aplicado else 'propuesto' }}</span>
                   {% elif e.accion == 'error' %}<span class="text-danger">{{ e.error }}</span>
-                  {% else %}<span class="text-muted">{{ e.accion }}{{ ': ' ~ e.regla if e.regla }}</span>{% endif %}</li>
+                  {% else %}<span class="text-muted">{{ e.accion }}{{ ': ' ~ REGLAS.get(e.regla, e.regla) if e.regla }}</span>{% endif %}</li>
               {% endfor %}</ul></details>
-            {% else %}<span class="text-muted">sin consultar</span>{% endif %}</td>
+            {% else %}<span class="text-muted">sin consultar</span>{% endif %}
+          </td>
         </tr>
       {% else %}
-        <tr><td colspan="11" class="text-center text-muted py-3">Sin ventas con estos filtros.</td></tr>
+        <tr><td colspan="6" class="text-center text-muted py-5">Sin ventas con estos filtros.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ paginacion(p, url_con) }}
 </div>
 
 {% if dias %}
-<div class="small text-muted mt-3">Días recientes:
-  {% for d in dias %}<a class="me-2" href="{{ url_for('ventas.index', fecha=d.fecha.isoformat()) }}">{{ d.fecha.strftime('%d/%m') }} ({{ d.n }}{{ '' if d.cerrado else ', abierto' }})</a>{% endfor %}
+<div class="d-flex flex-wrap align-items-center gap-2 mt-3 small">
+  <span class="text-muted">Días recientes:</span>
+  {% for d in dias %}<a class="chip {{ 'activo' if d.fecha == fecha }}" href="{{ url_for('ventas.index', fecha=d.fecha.isoformat()) }}">
+    {{ d.fecha.strftime('%d/%m') }} <b>{{ d.n }}</b>{% if not d.cerrado %} <span class="text-muted">abierto</span>{% endif %}</a>{% endfor %}
 </div>
 {% endif %}
 {% endblock %}

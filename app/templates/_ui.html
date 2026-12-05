@@ -1,0 +1,38 @@
+{# Piezas comunes de las tablas (Resultados, Ventas del día). Los estilos están en base.html. #}
+
+{% set COLOR_ESTADO = {
+  'INSTALADO': 'success', 'OT CANCELADA': 'danger', 'NO INSTALADO': 'danger',
+  'AGENDADO': 'primary', 'NO AGENDADO': 'warning', 'INICIADO': 'info',
+  'NO ENCONTRADO AGENDAMIENTO': 'dark', 'RECHAZADO': 'secondary'} %}
+{% set COLOR_ACCION = {'cambiar': 'primary', 'sin_cambio': 'secondary', 'omitir': 'warning', 'error': 'danger'} %}
+
+{# Etiqueta de color para un estado del CRM #}
+{% macro estado(nombre, tenue=False) -%}
+  {%- if nombre -%}
+  <span class="estado estado-{{ COLOR_ESTADO.get(nombre, 'secondary') }}{{ ' opacity-50' if tenue }}">{{ nombre }}</span>
+  {%- else -%}<span class="text-muted">—</span>{%- endif -%}
+{%- endmacro %}
+
+{# Pie con "1–100 de N" y los números de página. p = views.paginar(); url_con = views.url_con #}
+{% macro paginacion(p, url_con) %}
+  {% if p.total %}
+  <div class="card-footer bg-body d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+    <span class="text-muted">{{ p.offset + 1 }}–{{ [p.offset + p.por_pagina, p.total]|min }} de {{ p.total }}</span>
+    {% if p.paginas > 1 %}
+    <nav aria-label="Páginas">
+      <ul class="pagination pagination-sm mb-0">
+        <li class="page-item {{ 'disabled' if p.pagina == 1 }}"><a class="page-link" href="{{ url_con(pagina=p.pagina - 1) }}">‹ Anterior</a></li>
+        {% set ventana = [1, p.paginas] + range([p.pagina - 2, 1]|max, [p.pagina + 2, p.paginas]|min + 1)|list %}
+        {% set ns = namespace(ultimo=0) %}
+        {% for n in ventana|unique|sort %}
+          {% if n - ns.ultimo > 1 %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}
+          <li class="page-item {{ 'active' if n == p.pagina }}"><a class="page-link" href="{{ url_con(pagina=n) }}">{{ n }}</a></li>
+          {% set ns.ultimo = n %}
+        {% endfor %}
+        <li class="page-item {{ 'disabled' if p.pagina == p.paginas }}"><a class="page-link" href="{{ url_con(pagina=p.pagina + 1) }}">Siguiente ›</a></li>
+      </ul>
+    </nav>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endmacro %}

@@ -1,75 +1,116 @@
 {% extends "base.html" %}
+{% from "_ui.html" import estado, paginacion, COLOR_ACCION %}
 {% block title %}Resultados{% endblock %}
 {% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Resultados</h4>
+    <p class="text-muted small mb-0">Decisión tomada para cada venta en cada ciclo: qué dijo agendamiento, qué regla aplicó y a qué estado pasaría.</p>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('resultados.exportar', **request.args) }}">Exportar CSV</a>
+</div>
+
+{# ── Filtros ── #}
 <form class="card shadow-sm mb-3" method="get">
   <div class="card-body row g-2 align-items-end small">
-    <div class="col-6 col-md-2"><label class="form-label">Fecha</label>
+    <div class="col-6 col-md-3 col-lg-2"><label class="form-label mb-1">Fecha</label>
       <input type="date" name="fecha" class="form-control form-control-sm" value="{{ f.fecha.isoformat() }}"></div>
-    <div class="col-6 col-md-1"><label class="form-label">Ciclo #</label>
+    <div class="col-6 col-md-3 col-lg-1"><label class="form-label mb-1">Ciclo #</label>
       <input name="ciclo_id" class="form-control form-control-sm" value="{{ f.ciclo_id }}" placeholder="todos"></div>
-    <div class="col-6 col-md-2"><label class="form-label">Acción</label>
-      <select name="accion" class="form-select form-select-sm">
-        <option value="">Todas</option>
-        {% for a in ['cambiar', 'sin_cambio', 'omitir', 'error'] %}<option {{ 'selected' if f.accion == a }}>{{ a }}</option>{% endfor %}
-      </select></div>
-    <div class="col-6 col-md-2"><label class="form-label">Estado nuevo</label>
+    <div class="col-6 col-md-3 col-lg-2"><label class="form-label mb-1">Estado nuevo</label>
       <select name="estado_nuevo" class="form-select form-select-sm">
         <option value="">Todos</option>
         {% for e in estados_op %}<option {{ 'selected' if f.estado_nuevo == e }}>{{ e }}</option>{% endfor %}
       </select></div>
-    <div class="col-6 col-md-1"><label class="form-label">Regla</label>
+    <div class="col-6 col-md-3 col-lg-2"><label class="form-label mb-1">Regla</label>
       <select name="regla" class="form-select form-select-sm">
         <option value="">Todas</option>
-        {% for r in reglas_op %}<option {{ 'selected' if f.regla == r }}>{{ r }}</option>{% endfor %}
+        {% for r in reglas_op %}<option value="{{ r }}" {{ 'selected' if f.regla == r }}>{{ REGLAS.get(r, r) }}</option>{% endfor %}
       </select></div>
-    <div class="col-6 col-md-1"><label class="form-label">Aplicado</label>
+    <div class="col-6 col-md-3 col-lg-1"><label class="form-label mb-1">Aplicado</label>
       <select name="aplicado" class="form-select form-select-sm">
-        <option value="">—</option><option value="1" {{ 'selected' if f.aplicado == '1' }}>Sí</option>
+        <option value="">Todos</option><option value="1" {{ 'selected' if f.aplicado == '1' }}>Sí</option>
         <option value="0" {{ 'selected' if f.aplicado == '0' }}>No</option>
       </select></div>
-    <div class="col-6 col-md-2"><label class="form-label">OT / venta / cuenta</label>
-      <input name="q" class="form-control form-control-sm" value="{{ f.q }}"></div>
-    <div class="col-6 col-md-1 d-flex gap-1">
-      <button class="btn btn-sm btn-primary">Filtrar</button>
-      <a class="btn btn-sm btn-outline-secondary" title="Exportar CSV" href="{{ url_for('resultados.exportar', **request.args) }}">CSV</a>
+    <div class="col-6 col-md-3 col-lg-2"><label class="form-label mb-1">OT, venta o cuenta</label>
+      <input name="q" class="form-control form-control-sm" value="{{ f.q }}" placeholder="Buscar…"></div>
+    {% if f.accion %}<input type="hidden" name="accion" value="{{ f.accion }}">{% endif %}
+    <div class="col-12 col-md-6 col-lg-2 d-flex gap-2">
+      <button class="btn btn-sm btn-primary flex-fill">Filtrar</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('resultados.index') }}">Limpiar</a>
     </div>
   </div>
 </form>
 
-<div class="mb-2 small">
-  {% for a, n in conteo.items() %}<span class="badge text-bg-light border me-1">{{ a }}: {{ n }}</span>{% endfor %}
-  {% if filas|length >= limite %}<span class="text-muted">· se muestran las últimas {{ limite }} (exporta para ver todas)</span>{% endif %}
+{# ── Resumen por acción (clic = filtrar) ── #}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <a class="chip {{ 'activo' if not f.accion }}" href="{{ url_con(accion=None, pagina=None) }}">Todas <b>{{ conteo.values()|sum }}</b></a>
+  {% for a, nombre in ACCIONES.items() if conteo.get(a) %}
+  <a class="chip {{ 'activo' if f.accion == a }}" href="{{ url_con(accion=a, pagina=None) }}">
+    <span class="badge rounded-pill text-bg-{{ COLOR_ACCION[a] }}">&nbsp;</span>{{ nombre }} <b>{{ conteo[a] }}</b></a>
+  {% endfor %}
 </div>
 
+{# ── Tabla ── #}
 <div class="card shadow-sm">
-  <div class="table-responsive">
-    <table class="table table-sm table-hover mb-0 small">
-      <thead class="table-light"><tr>
-        <th>Hora</th><th>Ciclo</th><th>Venta</th><th>OT</th><th>Cuenta CRM / agenda</th><th>Estado CRM</th>
-        <th>Agendamiento</th><th>Acción</th><th>Nuevo</th><th>Motivo</th></tr></thead>
+  <div class="contenedor-tabla table-responsive">
+    <table class="table table-hover align-middle mb-0 tabla-datos">
+      <thead><tr>
+        <th>Venta / OT</th>
+        <th>Cuenta CRM / agenda</th>
+        <th>Agendamiento</th>
+        <th>Estado CRM</th>
+        <th>Regla y motivo</th>
+        <th class="text-end">Ciclo</th>
+      </tr></thead>
       <tbody>
-      {% set colores = {'cambiar': 'primary', 'sin_cambio': 'secondary', 'omitir': 'warning', 'error': 'danger'} %}
       {% for r in filas %}
+        {% set cuenta_ok = r.cuenta_crm and r.cuenta_agenda and (r.cuenta_crm|string).lstrip('0') == (r.cuenta_agenda|string).lstrip('0') %}
         <tr>
-          <td>{{ r.creado_at.strftime('%H:%M') }}</td>
-          <td><a href="{{ url_for('resultados.index', ciclo_id=r.ciclo_id) }}">{{ r.ciclo_id }}</a>
-            {% if r.modo == 'simulacion' %}<span class="badge text-bg-info">sim</span>{% endif %}</td>
-          <td>{{ r.venta_id }}</td><td>{{ r.ot }}</td>
-          <td>{{ r.cuenta_crm or '—' }}<br><span class="{{ 'text-danger' if r.cuenta_crm != r.cuenta_agenda }}">{{ r.cuenta_agenda or '—' }}</span></td>
-          <td>{{ r.estado_crm }}</td>
-          <td>{{ r.estado_agenda or '—' }}{% if r.resultado_visita %}<br><span class="text-muted text-truncate-250 d-inline-block" title="{{ r.resultado_visita }}">{{ r.resultado_visita }}</span>{% endif %}</td>
-          <td><span class="badge text-bg-{{ colores.get(r.accion, 'secondary') }}">{{ r.accion }}</span>
-            {% if r.aplicado %}<span class="badge text-bg-success">aplicado</span>{% endif %}</td>
-          <td>{{ r.estado_nuevo or '' }}</td>
-          <td class="text-truncate-250" title="{{ r.motivo or '' }}{{ ' | ' ~ r.error if r.error }}">
-            <span class="text-muted">[{{ r.regla or '—' }}]</span> {{ r.motivo or '' }}
-            {% if r.error %}<br><span class="text-danger">{{ r.error }}</span>{% endif %}</td>
+          <td>
+            <span class="fw-semibold mono">{{ r.ot }}</span>
+            <span class="sub">Venta {{ r.venta_id }}</span>
+          </td>
+          <td class="mono">
+            {{ r.cuenta_crm or '—' }}
+            <span class="sub mono {{ '' if cuenta_ok else 'text-danger fw-semibold' }}"
+                  title="{{ 'Misma cuenta' if cuenta_ok else 'Cuenta distinta o en cero' }}">
+              {{ '✓' if cuenta_ok else '≠' }} {{ r.cuenta_agenda or '—' }}</span>
+          </td>
+          <td>
+            <span class="fw-semibold">{{ r.estado_agenda or '—' }}</span>
+            {% if r.fecha_programada or r.franja %}
+            <span class="sub">{{ r.fecha_programada or '' }}{% if r.franja %} · {{ r.franja }}{% endif %}</span>
+            {% endif %}
+            {% if r.resultado_visita %}<span class="sub text-truncate-250" title="{{ r.resultado_visita }}">{{ r.resultado_visita }}</span>{% endif %}
+          </td>
+          <td class="text-nowrap">
+            {{ estado(r.estado_crm) }}
+            {% if r.accion == 'cambiar' %}<span class="flecha">→</span>{{ estado(r.estado_nuevo) }}
+            {% elif r.accion == 'omitir' and r.estado_nuevo %}<span class="flecha" title="Correspondería, pero se omite">⇢</span>{{ estado(r.estado_nuevo, tenue=True) }}
+            {% endif %}
+            <span class="sub">
+              <span class="text-{{ COLOR_ACCION.get(r.accion, 'secondary') }}-emphasis">{{ ACCIONES.get(r.accion, r.accion) }}</span>
+              {% if r.aplicado %} · <span class="text-success-emphasis fw-semibold">aplicado en CRM</span>{% endif %}
+            </span>
+          </td>
+          <td class="motivo">
+            {% if r.regla %}<span class="badge text-bg-light border fw-normal">{{ REGLAS.get(r.regla, r.regla) }}</span>{% endif %}
+            <span class="sub">{{ r.motivo or '' }}</span>
+            {% if r.error %}<span class="sub text-danger">{{ r.error }}</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a href="{{ url_con(ciclo_id=r.ciclo_id, pagina=None) }}" class="text-decoration-none">#{{ r.ciclo_id }}</a>
+            {% if r.modo == 'simulacion' %}<span class="badge rounded-pill text-bg-info" title="Simulación: no se escribió en el CRM">sim</span>{% endif %}
+            <span class="sub">{{ r.creado_at.strftime('%d/%m %H:%M') }}</span>
+          </td>
         </tr>
       {% else %}
-        <tr><td colspan="10" class="text-center text-muted py-3">Sin resultados con estos filtros.</td></tr>
+        <tr><td colspan="6" class="text-center text-muted py-5">Sin resultados con estos filtros.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
+  {{ paginacion(p, url_con) }}
 </div>
 {% endblock %}

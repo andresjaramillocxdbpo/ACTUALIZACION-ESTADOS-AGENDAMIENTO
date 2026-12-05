@@ -116,6 +116,7 @@ class Programador(threading.Thread):
         db.execute("DELETE FROM crm_auditoria WHERE fecha < %s", (limite,))
         db.execute("DELETE FROM crm_ventas_dia WHERE fecha < %s", (limite,))
         db.execute("DELETE FROM crm_cortes WHERE fecha < %s", (limite,))
+        db.execute("DELETE FROM crm_alertas WHERE detectada_at < %s AND alertado_at IS NOT NULL", (limite,))
         log.info("Limpieza: %s ciclos anteriores a %s borrados", n, limite)
 
     def proximo_ciclo(self, p: dict | None = None) -> str | None:

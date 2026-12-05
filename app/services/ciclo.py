@@ -21,7 +21,7 @@ from datetime import date, datetime
 import requests
 
 from .. import crypto, db
-from . import correo, cortes, crm, reglas
+from . import alertas, correo, cortes, crm, reglas
 from .agendamiento import Agendamiento, get_respuesta
 from .cortes import cargar_reglas, tomar_ventas  # noqa: F401  (se usan desde otras partes)
 
@@ -551,6 +551,9 @@ class Runner:
                 self._set_usuario(ses["u"]["usuario"], estado=estado)
                 db.execute("UPDATE crm_ejecuciones SET fin=NOW(), estado=%s, ok=%s, errores=%s WHERE id=%s",
                            (estado, ses["ok"], ses["err"], ses["ejec_id"]))
+
+        # Visitas COMPLETADO con la cuenta distinta: se registran y se avisa por correo a los de la alerta
+        alertas.despues_del_ciclo(ciclo_id, self.logger)
 
         e = self.estado()
         sin_consultar = cola.qsize()

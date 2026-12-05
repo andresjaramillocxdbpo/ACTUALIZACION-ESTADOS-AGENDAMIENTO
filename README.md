@@ -19,7 +19,8 @@ Tablas propias, prefijo `crm_` (se crean solas al arrancar):
 | `crm_resultados` | **Log**: una fila por venta y ciclo con la decisión, la regla, el motivo y si se aplicó. |
 | `crm_cortes` | Un **corte por día**: cuándo y quién lo cargó, ventas por consulta, cierre y envío en el reporte. Pantalla **Cortes**. |
 | `crm_ventas_dia` | Las ventas del corte: datos de la venta (OT, cuenta, negocio, fechas), consulta, **estado inicial**, seguimiento de cada ciclo, **historial de actualizaciones** (JSON) y **estado final del día**. Pantalla **Ventas del día**. |
-| `crm_notificaciones` | Configuración del reporte de la mañana (cuenta que envía, destinatarios, hora, contenido). Pantalla **Reporte**. |
+| `crm_notificaciones` | Configuración del reporte de la mañana (cuenta que envía, destinatarios, hora, contenido) y de la alerta de cuentas. Pantalla **Reporte**. |
+| `crm_alertas` | Casos de la alerta de cuentas por revisar (visita COMPLETADO con otra cuenta) y cuándo se avisaron. |
 | `crm_auditoria` | Acciones de los usuarios en la web. |
 
 ## El día: corte, ciclos y cierre
@@ -55,6 +56,13 @@ La cuenta que envía puede ser cualquiera de las dos clases de **Correos**:
 
 O un servidor SMTP manual. Hay vista previa, envío de prueba a un solo correo y envío manual de cualquier día.
 
+### Alerta de cuentas por revisar
+
+Correo **aparte** del reporte, con sus propios destinatarios (pantalla Reporte, misma cuenta que envía).
+Al terminar cada ciclo se guardan en `crm_alertas` las visitas COMPLETADO con la cuenta distinta o en cero
+y los casos nuevos se envían en un solo correo. Cada caso se avisa **una vez** (otra vez solo si cambian
+las cuentas). Si el envío falla, quedan pendientes y se reintentan al terminar el siguiente ciclo.
+
 Usuarios y correos funcionan exactamente igual que en aut_agendamiento (crear, editar, probar login,
 iniciar sesión de Outlook, ver último PIN), pero son independientes de los de esa app.
 
@@ -65,7 +73,10 @@ se administran allá).
 
 1. Estado del CRM en **estados a excluir** → no se consulta ni se toca.
 2. OT sin datos en moduloagenda tras todos los intentos → **NO ENCONTRADO AGENDAMIENTO**.
-3. Cuenta en agendamiento en **cero** o **distinta** a la del CRM → **OT CANCELADA**.
+3. Cuenta en agendamiento en **cero** o **distinta** a la del CRM → **OT CANCELADA**. Excepción: si
+   agendamiento dice **COMPLETADO** (lista `revisar_cuenta` de las Reglas), la visita se hizo y lo probable
+   es que la cuenta esté mal digitada: la venta se **omite** (regla "Revisar cuenta") y se avisa por la
+   alerta de correo.
 4. Misma cuenta y agendamiento **CANCELADA** → **NO INSTALADO**.
 5. Si no, el **conversor de estados** (p. ej. COMPLETADO → INSTALADO).
 6. Venta **RECHAZADO**: solo puede pasar a **INSTALADO**; cualquier otro resultado se omite.
@@ -90,7 +101,7 @@ actualiza ni se registra nada):
   `ventas_hogar = id`. Ejemplo:
   `{"estado_venta":"AGENDADO","estado_agenda":null,"fecha_actualizacion":"2026-07-01T14:08:27.000Z"}` →
   `{"estado_venta":"INSTALADO","estado_agenda":"COMPLETADO","fecha_actualizacion":"2026-12-02T20:37:17.921Z"}`.
-- Firma: el usuario del CRM de Programación; por defecto **1 (DIME AUTOMATIZACIÓN)**.
+- Firma: el usuario del CRM de Programación; **7448 (Agenda.auto, AGENDAMIENTO AUTOMATIZACION)**.
 
 Cada UPDATE exige que la venta siga en el estado leído: si alguien la cambió a mano durante el ciclo,
 no se pisa y queda en el log como no aplicada. En modo **Simulación** (el inicial) no se escribe nada en

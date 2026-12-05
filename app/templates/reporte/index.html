@@ -87,6 +87,61 @@
       </div>
       <div class="card-footer text-end"><button class="btn btn-primary">Guardar</button></div>
     </form>
+
+    {# ── Alerta de cuentas por revisar (correo aparte del reporte) ── #}
+    <form class="card shadow-sm mt-3 border-warning-subtle" id="alerta" method="post" action="{{ url_for('reporte.alerta_guardar') }}">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+          <div>
+            <h6 class="fw-semibold mb-1">Alerta: ventas instaladas con la cuenta por revisar</h6>
+            <p class="small text-muted mb-2">Correo aparte del reporte de la mañana. Se envía <b>al terminar cada ciclo</b> si hay casos nuevos:
+              visitas <b>COMPLETADO</b> en agendamiento cuya cuenta no coincide con la del CRM. La app no les cambia el estado
+              (no las marca OT CANCELADA); al corregir la cuenta en el CRM, el siguiente ciclo las pasa a INSTALADO.
+              Cada caso se avisa una sola vez. Usa la misma cuenta que envía el reporte.</p>
+          </div>
+          <span class="badge rounded-pill {{ 'text-bg-warning' if alertas_pendientes else 'text-bg-light border' }}">
+            {{ alertas_pendientes }} pendiente{{ 's' if alertas_pendientes != 1 }} de avisar</span>
+        </div>
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" name="alerta_cuenta_activo" value="1" id="a-activo" {{ 'checked' if c.alerta_cuenta_activo }}>
+          <label class="form-check-label" for="a-activo">Enviar la alerta</label></div>
+        <div class="row g-2">
+          <div class="col-md-7"><label class="form-label small mb-0">Para</label>
+            <input name="alerta_cuenta_para" class="form-control form-control-sm" value="{{ c.alerta_cuenta_para or '' }}" placeholder="persona1@dominio.com, persona2@dominio.com"></div>
+          <div class="col-md-5"><label class="form-label small mb-0">CC</label>
+            <input name="alerta_cuenta_cc" class="form-control form-control-sm" value="{{ c.alerta_cuenta_cc or '' }}"></div>
+        </div>
+        <div class="small mt-2">Último envío: <b>{{ c.alerta_ultimo_envio.strftime('%d/%m/%Y %H:%M') if c.alerta_ultimo_envio else '—' }}</b></div>
+        {% if c.alerta_ultimo_error %}<div class="alert alert-danger py-1 px-2 mt-2 mb-0 small">{{ c.alerta_ultimo_error }}</div>{% endif %}
+
+        {% if alertas_recientes %}
+        <div class="table-responsive mt-3">
+          <table class="table table-sm align-middle mb-0 tabla-datos">
+            <thead><tr><th>OT / venta</th><th>Negocio</th><th>Cuenta CRM / agenda</th><th>Visita</th><th>Avisada</th></tr></thead>
+            <tbody>{% for a in alertas_recientes %}
+              <tr>
+                <td><a class="mono text-decoration-none" href="{{ url_for('resultados.index', q=a.ot, fecha=a.detectada_at.date().isoformat()) }}">{{ a.ot }}</a>
+                  <span class="sub">Venta {{ a.venta_id }}</span></td>
+                <td>{{ a.negocio or '—' }}</td>
+                <td class="mono">{{ a.cuenta_crm or '—' }}<span class="sub mono text-danger fw-semibold">≠ {{ a.cuenta_agenda or '0' }}</span></td>
+                <td>{{ a.fecha_programada or '—' }}<span class="sub">{{ a.tecnico or '' }}</span></td>
+                <td class="text-nowrap">{% if a.alertado_at %}{{ a.alertado_at.strftime('%d/%m %H:%M') }}
+                  {% else %}<span class="badge text-bg-warning">pendiente</span>{% endif %}</td>
+              </tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+      <div class="card-footer d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <div class="input-group input-group-sm" style="max-width: 360px">
+          <input id="alerta-prueba" class="form-control" placeholder="tu@correo.com" value="{{ usuario_actual.correo or '' }}">
+          <button type="button" class="btn btn-outline-primary" id="btn-alerta-prueba">Enviar prueba</button>
+        </div>
+        <button class="btn btn-primary">Guardar alerta</button>
+      </div>
+      <div id="alerta-res" class="px-3 pb-2 small"></div>
+    </form>
   </div>
 
   <div class="col-lg-4">
@@ -143,5 +198,15 @@
     enviar(p);
   });
   document.getElementById('btn-enviar').addEventListener('click', () => enviar(null));
+
+  // Prueba de la alerta de cuentas: va solo al correo escrito, con los casos pendientes o los últimos
+  document.getElementById('btn-alerta-prueba').addEventListener('click', async () => {
+    const out = document.getElementById('alerta-res');
+    const prueba = document.getElementById('alerta-prueba').value.trim();
+    if (!prueba) { out.innerHTML = '<div class="text-danger">Escribe el correo de prueba.</div>'; return; }
+    out.innerHTML = spinner('Enviando...');
+    const d = await api("{{ url_for('reporte.alerta_probar') }}", {json: {prueba}});
+    out.innerHTML = d.ok ? `<div class="text-success">Enviado: ${esc(d.asunto)}</div>` : `<div class="text-danger">${esc(d.error)}</div>`;
+  });
 </script>
 {% endblock %}

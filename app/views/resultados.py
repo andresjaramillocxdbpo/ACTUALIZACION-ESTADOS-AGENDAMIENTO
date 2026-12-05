@@ -7,11 +7,10 @@ from datetime import timedelta
 from flask import Blueprint, Response, render_template, request
 
 from .. import db
-from . import parse_fecha
+from . import ACCIONES, REGLAS, paginar, parse_fecha, url_con
 
 bp = Blueprint("resultados", __name__, url_prefix="/resultados")
 
-LIMITE = 500
 COLUMNAS = ["creado_at", "ciclo_id", "venta_id", "ot", "cuenta_crm", "cuenta_agenda", "estado_crm", "estado_agenda",
             "resultado_visita", "fecha_programada", "franja", "tecnico", "accion", "estado_nuevo", "regla", "motivo",
             "aplicado", "error"]
@@ -45,17 +44,19 @@ def _filtros():
 @bp.get("/")
 def index():
     f, where, params = _filtros()
-    filas, conteo, opciones = db.multi(
+    conteo = {c["accion"]: c["n"] for c in
+              db.query(f"SELECT r.accion, COUNT(*) n FROM crm_resultados r WHERE {where} GROUP BY 1", params)}
+    p = paginar(sum(conteo.values()))
+    filas, opciones = db.multi(
         (f"SELECT r.*, c.modo FROM crm_resultados r JOIN crm_ciclos c ON c.id=r.ciclo_id WHERE {where} "
-         f"ORDER BY r.id DESC LIMIT {LIMITE}", params),
-        (f"SELECT r.accion, COUNT(*) n FROM crm_resultados r WHERE {where} GROUP BY 1", params),
+         f"ORDER BY r.id DESC LIMIT {p['por_pagina']} OFFSET {p['offset']}", params),
         ("""SELECT DISTINCT regla, estado_nuevo FROM crm_resultados
             WHERE creado_at >= CURDATE() - INTERVAL 30 DAY""", None),
     )
     reglas_op = sorted({o["regla"] for o in opciones if o["regla"]})
     estados_op = sorted({o["estado_nuevo"] for o in opciones if o["estado_nuevo"]})
-    return render_template("resultados/index.html", f=f, filas=filas, conteo={c["accion"]: c["n"] for c in conteo},
-                           limite=LIMITE, reglas_op=reglas_op, estados_op=estados_op)
+    return render_template("resultados/index.html", f=f, filas=filas, conteo=conteo, p=p, url_con=url_con,
+                           reglas_op=reglas_op, estados_op=estados_op, ACCIONES=ACCIONES, REGLAS=REGLAS)
 
 
 @bp.get("/exportar")

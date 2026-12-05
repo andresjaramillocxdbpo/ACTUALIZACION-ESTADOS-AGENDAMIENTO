@@ -8,10 +8,9 @@ from flask import Blueprint, Response, flash, g, redirect, render_template, requ
 
 from .. import auth, db, services
 from ..services import cortes, reporte_diario
-from . import parse_fecha
+from . import REGLAS, paginar, parse_fecha, url_con
 
 bp = Blueprint("ventas", __name__, url_prefix="/ventas-dia")
-LIMITE = 500
 
 
 def _filtrar(filas: list[dict], a) -> tuple[list[dict], dict]:
@@ -28,6 +27,9 @@ def _filtrar(filas: list[dict], a) -> tuple[list[dict], dict]:
         if f["solo"] == "cambiaron" and (r["estado_final_dia"] or "") == (r["estado_inicial"] or ""):
             continue
         if f["solo"] == "aplicados" and not r["cambios_aplicados"]:
+            continue
+        if f["solo"] == "propuestos" and (not r["estado_propuesto"]
+                                          or r["estado_propuesto"] == (r["estado_final_dia"] or "")):
             continue
         if f["q"] and f["q"] not in (str(r["venta_id"]), r["ot"], r["cuenta_crm"] or ""):
             continue
@@ -46,9 +48,10 @@ def index():
     opciones = {"consulta": sorted({x["consulta_nombre"] or "" for x in todas}),
                 "inicial": sorted({x["estado_inicial"] or "" for x in todas}),
                 "final": sorted({x["estado_final_dia"] or "" for x in todas})}
-    return render_template("ventas/index.html", fecha=fecha, filas=filas[:LIMITE], total_filtradas=len(filas),
-                           r=r, f=f, opciones=opciones, dias=dias, limite=LIMITE, es_hoy=fecha >= date.today(),
-                           corte=cortes.corte(fecha))
+    p = paginar(len(filas))
+    return render_template("ventas/index.html", fecha=fecha, filas=filas[p["offset"]:p["offset"] + p["por_pagina"]],
+                           p=p, url_con=url_con, REGLAS=REGLAS, r=r, f=f, opciones=opciones, dias=dias,
+                           es_hoy=fecha >= date.today(), corte=cortes.corte(fecha))
 
 
 @bp.get("/cortes")

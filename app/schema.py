@@ -244,12 +244,39 @@ TABLAS = [
       ultimo_error           VARCHAR(500) NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
+    """
+    CREATE TABLE IF NOT EXISTS crm_alertas (
+      id               BIGINT AUTO_INCREMENT PRIMARY KEY,
+      tipo             VARCHAR(30)  NOT NULL COMMENT 'revisar_cuenta',
+      venta_id         INT          NOT NULL,
+      ot               VARCHAR(30)  NOT NULL,
+      cuenta_crm       VARCHAR(30)  NOT NULL DEFAULT '',
+      cuenta_agenda    VARCHAR(30)  NOT NULL DEFAULT '',
+      estado_crm       VARCHAR(60)  NULL,
+      estado_agenda    VARCHAR(80)  NULL,
+      fecha_programada VARCHAR(30)  NULL,
+      tecnico          VARCHAR(150) NULL,
+      negocio          VARCHAR(100) NULL,
+      ciclo_id         INT          NULL COMMENT 'ciclo que la detectó',
+      detectada_at     DATETIME     NOT NULL,
+      alertado_at      DATETIME     NULL COMMENT 'cuándo se envió el correo (NULL = pendiente)',
+      UNIQUE KEY ux_crm_alerta (tipo, venta_id, cuenta_crm, cuenta_agenda),
+      KEY ix_crm_alerta_pend (tipo, alertado_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT 'cada caso se avisa una vez (otra vez si cambian las cuentas)'
+    """,
 ]
 
 # ALTER TABLE ... ADD COLUMN IF NOT EXISTS para bases creadas con versiones anteriores
 COLUMNAS_NUEVAS: list[str] = [
     "ALTER TABLE crm_programacion ADD COLUMN IF NOT EXISTS hora_corte TIME NOT NULL DEFAULT '06:30:00' "
     "COMMENT 'inicio del día: se cierra el anterior y se carga el corte' AFTER hora_fin",
+    # Alerta de cuentas por revisar (correo aparte del reporte de la mañana, misma cuenta que envía)
+    "ALTER TABLE crm_notificaciones ADD COLUMN IF NOT EXISTS alerta_cuenta_activo TINYINT NOT NULL DEFAULT 0 "
+    "COMMENT 'enviar la alerta de visitas COMPLETADO con la cuenta distinta'",
+    "ALTER TABLE crm_notificaciones ADD COLUMN IF NOT EXISTS alerta_cuenta_para TEXT NULL",
+    "ALTER TABLE crm_notificaciones ADD COLUMN IF NOT EXISTS alerta_cuenta_cc TEXT NULL",
+    "ALTER TABLE crm_notificaciones ADD COLUMN IF NOT EXISTS alerta_ultimo_envio DATETIME NULL",
+    "ALTER TABLE crm_notificaciones ADD COLUMN IF NOT EXISTS alerta_ultimo_error VARCHAR(500) NULL",
 ]
 
 CONSULTA_INICIAL = ("Ventas hogar últimos 60 días", "fecha_venta", 60)

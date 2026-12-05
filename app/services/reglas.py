@@ -8,6 +8,7 @@ Orden de evaluación:
   2. La OT no aparece en moduloagenda                 -> NO ENCONTRADO AGENDAMIENTO
   3. Cuenta de agendamiento en cero                   -> OT CANCELADA
   4. Cuenta de agendamiento distinta a la del CRM     -> OT CANCELADA
+     (salvo si agendamiento está en "revisar_cuenta", p. ej. COMPLETADO: se omite y se alerta)
   5. Misma cuenta y estado de agendamiento CANCELADA  -> NO INSTALADO
   6. Conversor de estados (estado agendamiento -> estado CRM)
   7. Restricción: una venta RECHAZADO solo puede pasar a INSTALADO
@@ -34,6 +35,10 @@ ESPECIALES_DEFECTO = {
     "ot_cancelada_solo_si_cancelada": False,
     # Ventas en estos estados del CRM se consultan, pero solo pueden pasar a los estados permitidos
     "restringidos": {"RECHAZADO": ["INSTALADO"]},
+    # Estados de agendamiento en los que una cuenta en cero o distinta NO es OT CANCELADA: la visita
+    # se hizo y lo más probable es que la cuenta esté mal digitada en el CRM. Se omite la venta
+    # (regla revisar_cuenta) y se avisa por la alerta de correo para que la corrijan a mano.
+    "revisar_cuenta": ["COMPLETADO"],
     # Segmento de la tabla `estados` del CRM (los nombres se repiten entre segmentos)
     "segmento": "RESIDENCIAL",
 }
@@ -61,6 +66,7 @@ class Config:
     ot_cancelada_solo_si_cancelada: bool
     restringidos: dict[str, set[str]]
     segmento: str
+    revisar_cuenta: set[str] = field(default_factory=set)  # estados de agenda: cuenta mala -> omitir y alertar
     destinos: list[str] = field(default_factory=list)  # todos los estados CRM que se pueden poner
 
     @classmethod
@@ -89,6 +95,8 @@ class Config:
         restringidos = esp["restringidos"]
         if not isinstance(restringidos, dict) or not all(isinstance(v, list) for v in restringidos.values()):
             raise ValueError('"restringidos" debe ser un objeto {estado CRM: [estados permitidos]}.')
+        if not isinstance(esp["revisar_cuenta"], list):
+            raise ValueError('"revisar_cuenta" debe ser una lista de estados de agendamiento.')
 
         cfg = cls(
             excluir={_up(e) for e in excluir if _up(e)},
@@ -100,6 +108,7 @@ class Config:
             ot_cancelada_solo_si_cancelada=bool(esp["ot_cancelada_solo_si_cancelada"]),
             restringidos={_up(k): {_up(x) for x in v} for k, v in restringidos.items()},
             segmento=_up(esp["segmento"]),
+            revisar_cuenta={_up(x) for x in esp["revisar_cuenta"] if _up(x)},
         )
         cfg.destinos = sorted({_up(k) for k in conv} | set(inverso.values())
                               | {cfg.estado_no_encontrado, cfg.estado_ot_cancelada, cfg.estado_no_instalado})
@@ -135,6 +144,12 @@ def decidir(estado_crm: str, cuenta_crm, agenda: dict | None, cfg: Config) -> De
         estado_ag = _up(agenda.get("estado"))
         c_crm, c_ag = normalizar_cuenta(cuenta_crm), normalizar_cuenta(agenda.get("cuenta"))
         aplica_cuenta = not cfg.ot_cancelada_solo_si_cancelada or estado_ag == cfg.agenda_cancelada
+        cuenta_mala = not c_ag or (c_crm and c_ag != c_crm)
+        if aplica_cuenta and cuenta_mala and estado_ag in cfg.revisar_cuenta:
+            # Visita hecha con otra cuenta: no se cancela; se omite para que corrijan la cuenta en el CRM
+            return Decision(OMITIR, cfg.conversor.get(estado_ag), "revisar_cuenta",
+                            f"Agendamiento dice {estado_ag} pero la cuenta no coincide "
+                            f"(CRM {c_crm or 'vacía'}, agendamiento {c_ag or '0'}): revisar la cuenta en el CRM.")
         if aplica_cuenta and not c_ag:
             nuevo, regla, motivo = cfg.estado_ot_cancelada, "cuenta_cero", "La cuenta en agendamiento está en cero."
         elif aplica_cuenta and c_crm and c_ag != c_crm:

@@ -5,7 +5,7 @@ from datetime import date
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
 from .. import crypto, db, services
-from ..services import notificador, reporte_diario
+from ..services import alertas, notificador, reporte_diario
 from ..services.scheduler import a_hora
 from . import parse_fecha
 
@@ -22,7 +22,42 @@ def index():
     dia = reporte_diario.dia_a_reportar(date.today())
     return render_template("reporte/index.html", c=cfg, dias=reporte_diario.DIAS, dia_reporte=dia,
                            sesiones=services.store.list(),  # Outlook y mail: las dos sirven para enviar
-                           variables=reporte_diario.VARIABLES, asunto_defecto=reporte_diario.ASUNTO_DEFECTO)
+                           variables=reporte_diario.VARIABLES, asunto_defecto=reporte_diario.ASUNTO_DEFECTO,
+                           alertas_pendientes=len(alertas.pendientes()), alertas_recientes=alertas.recientes())
+
+
+@bp.post("/alerta/guardar")
+def alerta_guardar():
+    """Destinatarios y activación de la alerta de cuentas por revisar."""
+    f = request.form
+    try:
+        para = notificador.validar_lista(f.get("alerta_cuenta_para"), "Para")
+        cc = notificador.validar_lista(f.get("alerta_cuenta_cc"), "CC")
+    except ValueError as e:
+        flash(str(e), "danger")
+        return redirect(url_for(".index") + "#alerta")
+    activo = 1 if f.get("alerta_cuenta_activo") else 0
+    if activo and not para:
+        flash("La alerta activa necesita al menos un correo en Para.", "danger")
+        return redirect(url_for(".index") + "#alerta")
+    db.execute("UPDATE crm_notificaciones SET alerta_cuenta_activo=%s, alerta_cuenta_para=%s, alerta_cuenta_cc=%s "
+               "WHERE id=1", (activo, para, cc))
+    flash("Alerta de cuentas por revisar guardada.", "success")
+    return redirect(url_for(".index") + "#alerta")
+
+
+@bp.post("/alerta/probar")
+def alerta_probar():
+    """Envía la alerta (casos pendientes o los últimos) solo al correo indicado."""
+    d = request.get_json(silent=True) or {}
+    destino = (d.get("prueba") or "").strip()
+    if not destino:
+        return jsonify({"ok": False, "error": "Escribe el correo de prueba."}), 400
+    try:
+        c = alertas.enviar_prueba(destino)
+        return jsonify({"ok": True, "asunto": c["asunto"]})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
 
 
 @bp.post("/guardar")
